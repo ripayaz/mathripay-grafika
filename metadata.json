@@ -1,0 +1,6 @@
+{
+  "name": "mathripay.grafika",
+  "description": "Studio Simulasi Fisika, Matematika & Rekayasa Teknik — 124 laboratorium simulasi interaktif, plotter fungsi real-time, 292 soal latihan, kalkulator teknik, dan lembar rumus.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

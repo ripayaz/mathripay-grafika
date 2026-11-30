@@ -1,0 +1,244 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public-safe learning profile and XP summary for a registered learner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication UID matching document ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Short display name shown in profile summary",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "role": {
+          "type": "string",
+          "description": "Learner role or education tier",
+          "enum": ["Pelajar SMA", "Mahasiswa Teknik", "Insinyur / Praktisi", "Pengajar / Dosen", "Umum"],
+          "maxLength": 40
+        },
+        "xp": {
+          "type": "number",
+          "description": "Total accumulated experience points"
+        },
+        "visitedCount": {
+          "type": "number",
+          "description": "Number of interactive math topics opened"
+        },
+        "sessionsCompleted": {
+          "type": "number",
+          "description": "Number of completed practice quiz sessions"
+        },
+        "streakCount": {
+          "type": "number",
+          "description": "Current daily learning streak"
+        },
+        "bookmarksCount": {
+          "type": "number",
+          "description": "Count of bookmarked formulas"
+        },
+        "savedPlotsCount": {
+          "type": "number",
+          "description": "Count of saved plotter presets"
+        },
+        "notesCount": {
+          "type": "number",
+          "description": "Count of saved topic notes"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when account was created"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "role",
+        "xp",
+        "visitedCount",
+        "sessionsCompleted",
+        "streakCount",
+        "bookmarksCount",
+        "savedPlotsCount",
+        "notesCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly isolated PII document containing learner email, full name, and signup device metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication UID matching parent user document",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "description": "Full learner name",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified email address",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "signupDevice": {
+          "type": "string",
+          "description": "Browser and OS label captured at signup",
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": ["uid", "fullName", "email", "signupDevice", "createdAt", "updatedAt"]
+    },
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Synced interactive studio workspace (progress metrics, formula bookmarks, saved plots, topic notes).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication UID matching parent user document",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "progress": {
+          "type": "object",
+          "description": "Progress state map (xp, streak, visited, topics, sessionsCompleted)"
+        },
+        "bookmarks": {
+          "type": "array",
+          "description": "Bounded array of bookmarked formula IDs (max 120)"
+        },
+        "savedPlots": {
+          "type": "array",
+          "description": "Bounded array of saved plotter presets (max 30)"
+        },
+        "notes": {
+          "type": "object",
+          "description": "Per-topic study notes map"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": ["uid", "progress", "bookmarks", "savedPlots", "notes", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public anonymized community XP leaderboard entry (no PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication UID matching document ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Anonymized short name (first name + last initial)",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "role": {
+          "type": "string",
+          "description": "Learner role or education tier",
+          "enum": ["Pelajar SMA", "Mahasiswa Teknik", "Insinyur / Praktisi", "Pengajar / Dosen", "Umum"],
+          "maxLength": 40
+        },
+        "xp": {
+          "type": "number",
+          "description": "Total XP score"
+        },
+        "visitedCount": {
+          "type": "number",
+          "description": "Topics explored count"
+        },
+        "streakCount": {
+          "type": "number",
+          "description": "Current daily streak count"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last score update"
+        }
+      },
+      "required": ["uid", "displayName", "role", "xp", "visitedCount", "streakCount", "updatedAt"]
+    },
+    "ConnectionProbe": {
+      "title": "ConnectionProbe",
+      "description": "Read-only connection verification document for SDK startup probe.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "Health flag"
+        }
+      },
+      "required": ["ok"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Registered learner public-safe learning profile keyed by Firebase UID."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Owner-only PII subcollection storing email, full name, and signup device info."
+    },
+    "/users/{userId}/workspace/{docId}": {
+      "schema": { "$ref": "#/entities/UserWorkspace" },
+      "description": "Owner-only workspace subcollection storing progress, formula bookmarks, plotter presets, and topic notes."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public anonymized XP ranking collection (zero PII)."
+    },
+    "/test/{docId}": {
+      "schema": { "$ref": "#/entities/ConnectionProbe" },
+      "description": "Startup Firestore server connectivity check path."
+    }
+  }
+}

@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: mathripay-grafika
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: GOOGLE_SITE_VERIFICATION
+        sync: false
+      - key: GOOGLE_HTML_FILE
+        sync: false
