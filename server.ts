@@ -90,6 +90,15 @@ const DEFAULT_SHARED_URL = resolveDefaultPublicUrl();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+function resolveProjectFile(...segments: string[]): string {
+  const roots = [__dirname, path.resolve(__dirname, '..'), process.cwd()];
+  for (const root of roots) {
+    const candidate = path.resolve(root, ...segments);
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return path.resolve(process.cwd(), ...segments);
+}
+
 const app = express();
 const isDevMode = process.env.npm_lifecycle_event === 'dev';
 const PORT = isDevMode ? 3000 : Number(process.env.PORT) || 3000;
@@ -151,8 +160,8 @@ function resolveGoogleHtmlFile(): string {
 app.get(/^\/google[a-zA-Z0-9_-]{4,64}\.html$/, (req, res, next) => {
   const reqFile = req.path.replace(/^\/+/, '');
   const staticCandidates = [
-    path.resolve(__dirname, 'public', reqFile),
-    path.resolve(__dirname, 'dist', reqFile),
+    resolveProjectFile('public', reqFile),
+    resolveProjectFile('dist', reqFile),
   ];
   for (const candidate of staticCandidates) {
     if (fs.existsSync(candidate)) {
@@ -266,7 +275,7 @@ const firebaseTokenCache = new Map<
 
 function loadFirebaseApiKey(): string {
   try {
-    const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
+    const cfgPath = resolveProjectFile('firebase-applet-config.json');
     if (fs.existsSync(cfgPath)) {
       const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf-8')) as { apiKey?: string };
       return cfg.apiKey || '';
@@ -1591,9 +1600,12 @@ async function start() {
     (process.env.npm_lifecycle_event === 'dev' || !fs.existsSync(distIndex));
 
   let viteServer: Awaited<ReturnType<(typeof import('vite'))['createServer']>> | null = null;
-  if (wantsDev) {
+  if (!process.env.VERCEL && wantsDev) {
     try {
-      const { createServer: createViteServer } = await import('vite');
+      const vitePkg = 'vite';
+      const { createServer: createViteServer } = (await import(
+        /* @vite-ignore */ vitePkg
+      )) as typeof import('vite');
       viteServer = await createViteServer({
         server: { middlewareMode: true, hmr: false, ws: false },
         appType: 'custom',

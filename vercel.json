@@ -3,9 +3,9 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": {
-    "api/index.ts": {
+    "api/index.js": {
       "maxDuration": 30,
-      "includeFiles": "{firebase-applet-config.json,public/**,dist/**,src/data/**,src/lib/**,server/**}"
+      "includeFiles": "{firebase-applet-config.json,dist-server/**}"
     }
   },
   "headers": [
