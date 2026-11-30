@@ -143,14 +143,17 @@ app.get('/sitemap.xml', (req, res) => {
 });
 
 const DEFAULT_GOOGLE_SITE_VERIFICATION =
-  'Uduqo9z-FuS5coXj5Xbz8DSiVQRHs44rDjstMuFxZZ8,-fsphDia20UB-YOViUqbTvdvERUNGmo4LrhOUYqqiZA';
+  'LDDLeS50PJsgBSFC9kZpTtCKP281JEOyWx2kTkUDKSg,Uduqo9z-FuS5coXj5Xbz8DSiVQRHs44rDjstMuFxZZ8,-fsphDia20UB-YOViUqbTvdvERUNGmo4LrhOUYqqiZA';
 
 function resolveGoogleVerificationToken(): string {
-  return (
-    getSiteSetting('google_site_verification') ||
-    process.env.GOOGLE_SITE_VERIFICATION ||
-    DEFAULT_GOOGLE_SITE_VERIFICATION
-  ).trim();
+  const parts = [
+    getSiteSetting('google_site_verification'),
+    process.env.GOOGLE_SITE_VERIFICATION || '',
+    DEFAULT_GOOGLE_SITE_VERIFICATION,
+  ]
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return parts.join(',');
 }
 
 function resolveGoogleHtmlFile(): string {
@@ -1653,6 +1656,21 @@ async function start() {
     );
   }
 
+  registerSsrHtmlHandler(viteServer, devIndex, distIndex);
+
+  const listenPort = viteServer ? 3000 : PORT;
+  app.listen(listenPort, '0.0.0.0', () => {
+    console.log(
+      `mathripay.grafika server running at http://0.0.0.0:${listenPort} (${viteServer ? 'dev' : 'production'})`
+    );
+  });
+}
+
+function registerSsrHtmlHandler(
+  viteServer: Awaited<ReturnType<(typeof import('vite'))['createServer']>> | null,
+  devIndex: string,
+  distIndex: string
+) {
   app.get('*', async (req, res, next) => {
     try {
       const reqPath = req.path || '/';
@@ -1676,8 +1694,11 @@ async function start() {
         return;
       }
 
-      if (fs.existsSync(distIndex)) {
-        const template = fs.readFileSync(distIndex, 'utf-8');
+      const templatePath = [distIndex, resolveProjectFile('dist-server', 'index.html'), resolveProjectFile('dist', 'index.html')].find(
+        (p) => fs.existsSync(p)
+      );
+      if (templatePath) {
+        const template = fs.readFileSync(templatePath, 'utf-8');
         const seoHtml = injectSeoHtml(template, reqPath, base, verificationToken);
         res
           .status(200)
@@ -1693,16 +1714,15 @@ async function start() {
       next(err);
     }
   });
-
-  const listenPort = viteServer ? 3000 : PORT;
-  app.listen(listenPort, '0.0.0.0', () => {
-    console.log(
-      `mathripay.grafika server running at http://0.0.0.0:${listenPort} (${viteServer ? 'dev' : 'production'})`
-    );
-  });
 }
 
-if (!process.env.VERCEL) {
+if (process.env.VERCEL) {
+  registerSsrHtmlHandler(
+    null,
+    resolveProjectFile('index.html'),
+    resolveProjectFile('dist-server', 'index.html')
+  );
+} else {
   start();
 }
 

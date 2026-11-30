@@ -663,11 +663,27 @@ export function injectSeoHtml(
     )
     .join('\n    ');
 
-  const verificationTokens = (googleVerificationToken || '')
-    .split(/[\s,]+/)
-    .map((t) => t.trim())
-    .filter(Boolean);
-  const uniqueVerificationTokens = Array.from(new Set(verificationTokens));
+  const rawTokens: string[] = [];
+  const rawInput = googleVerificationToken || '';
+  const strippedRemainder = rawInput
+    .replace(/<meta\b[^>]*>/gi, (tag) => {
+      const contentMatch = /content\s*=\s*["']([^"']+)["']/i.exec(tag);
+      if (contentMatch?.[1]?.trim()) {
+        rawTokens.push(contentMatch[1].trim());
+      }
+      return ' ';
+    })
+    .replace(/content\s*=\s*["']([^"']+)["']/gi, (_m, val: string) => {
+      if (val?.trim()) rawTokens.push(val.trim());
+      return ' ';
+    });
+  for (const part of strippedRemainder.split(/[\s,]+/)) {
+    const clean = part.trim();
+    if (clean && !clean.includes('=') && !clean.includes('<') && !clean.includes('>')) {
+      rawTokens.push(clean);
+    }
+  }
+  const uniqueVerificationTokens = Array.from(new Set(rawTokens));
   const verificationTag = uniqueVerificationTokens
     .map((t) => `\n    <meta name="google-site-verification" content="${escapeHtml(t)}" />`)
     .join('');
@@ -678,6 +694,8 @@ export function injectSeoHtml(
 
   let html = rawHtml
     .replace(/\s*<meta\s+name="google-site-verification"\s+content="[^"]*"\s*\/?>/gi, '')
+    .replace(/\s*<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/gi, '')
+    .replace(/\s*<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/gi, '')
     .replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`)
     .replace(
       /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
@@ -711,16 +729,21 @@ export function injectSeoHtml(
       /<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i,
       `<meta name="twitter:image" content="${escapeHtml(`${baseUrl}/pwa-512x512.png`)}" />`
     )
-    .replace(/<script type="application\/ld\+json">[\s\S]*?<\/script>/i, dynamicHeadTags);
+    .replace(/\s*<script\s+type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<\/head>/i, `    ${dynamicHeadTags}\n  </head>`);
 
-  const rootShell = `<div id="root"><main style="max-width:72rem;margin:0 auto;padding:2.5rem 1.25rem;font-family:system-ui,-apple-system,sans-serif;color:#e2e8f0;">
+  const rootShell = `<div id="root"><!--SEO_ROOT_START--><main style="max-width:72rem;margin:0 auto;padding:2.5rem 1.25rem;font-family:system-ui,-apple-system,sans-serif;color:#e2e8f0;">
     ${buildNavHtml()}
     <h1 style="font-size:2rem;line-height:1.2;margin:0 0 0.75rem 0;">${escapeHtml(seo.heading)}</h1>
     <p style="color:#94a3b8;line-height:1.65;max-width:46rem;">${escapeHtml(seo.lead)}</p>
     ${seo.extraHtml}
     ${buildFooterHtml()}
-  </main></div>`;
+  </main><!--SEO_ROOT_END--></div>`;
 
-  html = html.replace('<div id="root"></div>', rootShell);
+  if (html.includes('<!--SEO_ROOT_START-->')) {
+    html = html.replace(/<div id="root"><!--SEO_ROOT_START-->[\s\S]*?<!--SEO_ROOT_END--><\/div>/, rootShell);
+  } else {
+    html = html.replace('<div id="root"></div>', rootShell);
+  }
   return html;
 }

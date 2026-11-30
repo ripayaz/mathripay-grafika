@@ -34,6 +34,15 @@
     { "source": "/sitemap.xml", "destination": "/api/index" },
     { "source": "/robots.txt", "destination": "/api/index" },
     { "source": "/(google[a-zA-Z0-9_-]+\\.html)", "destination": "/api/index" },
+    { "source": "/materi", "destination": "/api/index" },
+    { "source": "/materi/(.*)", "destination": "/api/index" },
+    { "source": "/plotter", "destination": "/api/index" },
+    { "source": "/kalkulator", "destination": "/api/index" },
+    { "source": "/latihan", "destination": "/api/index" },
+    { "source": "/rumus", "destination": "/api/index" },
+    { "source": "/metodologi", "destination": "/api/index" },
+    { "source": "/layanan", "destination": "/api/index" },
+    { "source": "/progres", "destination": "/api/index" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

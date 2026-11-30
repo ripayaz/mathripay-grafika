@@ -128,6 +128,28 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      {
+        name: 'inject-build-seo-home',
+        apply: 'build',
+        async transformIndexHtml(html) {
+          const platformUrl =
+            process.env.PUBLIC_URL ||
+            process.env.SITE_URL ||
+            process.env.RENDER_EXTERNAL_URL ||
+            (process.env.VERCEL_PROJECT_PRODUCTION_URL
+              ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+              : '') ||
+            (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '') ||
+            (process.env.APP_URL && !/ais-dev-/i.test(process.env.APP_URL) ? process.env.APP_URL : '');
+          const baseUrl = (platformUrl || 'https://mathripay1grafika.ai.studio').trim().replace(/\/+$/, '');
+          const { injectSeoHtml } = await import('./server/seo.ts');
+          const defaults =
+            'LDDLeS50PJsgBSFC9kZpTtCKP281JEOyWx2kTkUDKSg,Uduqo9z-FuS5coXj5Xbz8DSiVQRHs44rDjstMuFxZZ8,-fsphDia20UB-YOViUqbTvdvERUNGmo4LrhOUYqqiZA';
+          const extra = process.env.GOOGLE_SITE_VERIFICATION?.trim();
+          const token = extra ? `${extra},${defaults}` : defaults;
+          return injectSeoHtml(html, '/', baseUrl, token);
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

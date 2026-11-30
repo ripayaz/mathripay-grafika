@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "sitemap": "tsx generate-sitemap.ts",
-    "build": "tsx generate-sitemap.ts && vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/server.mjs",
+    "build": "tsx generate-sitemap.ts && vite build && node -e \"import('fs').then(f=>{f.mkdirSync('dist-server',{recursive:true});f.copyFileSync('dist/index.html','dist-server/index.html');})\" && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/server.mjs",
     "start": "node server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-server server.js",
