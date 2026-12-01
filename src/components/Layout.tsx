@@ -116,7 +116,7 @@ export default function Layout() {
     setAccountOpen(false);
 
     const routeTitles: Record<string, string> = {
-      '/': 'mathripay.grafika — Platform Simulasi Sains & Rekayasa',
+      '/': 'mathripay.grafika — Simulasi Matematika, Fisika & Teknik',
       '/materi': `Kurikulum ${TOPICS.length} Lab Fisika, Mekanika Teknik, Industri, Kimia & Kalkulus — mathripay.grafika`,
       '/plotter': 'Plotter Multi-Fungsi & Kalkulus — mathripay.grafika',
       '/kalkulator': 'Kalkulator Ilmiah, Solver & Konverter Teknik — mathripay.grafika',
@@ -137,7 +137,7 @@ export default function Layout() {
         pageTitle = `${topic.title} (${topic.cat}) — mathripay.grafika`;
       }
     }
-    document.title = pageTitle || 'mathripay.grafika — Platform Simulasi Sains & Rekayasa';
+    document.title = pageTitle || 'mathripay.grafika — Simulasi Matematika, Fisika & Teknik';
 
     const robotsMeta = document.querySelector('meta[name="robots"]');
     if (robotsMeta) {

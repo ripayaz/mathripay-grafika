@@ -159,17 +159,19 @@ export function buildRouteSeo(rawPathname: string, baseUrl: string): RouteSeo {
     '@type': 'WebApplication',
     '@id': `${canonical}#webapp`,
     name: 'mathripay.grafika',
-    alternateName: 'Studio Simulasi Matematika, Sains & Teknik',
+    alternateName: 'Simulasi Matematika, Fisika & Teknik Interaktif',
     url: canonical,
     applicationCategory: 'EducationalApplication',
     operatingSystem: 'All',
     inLanguage: 'id',
+    keywords:
+      'simulasi matematika, simulasi fisika, simulasi teknik, laboratorium virtual matematika, kalkulus 3D, mekanika teknik, teknik mesin, teknik sipil, teknik elektro, teknik kimia',
     publisher: {
       '@id': `${baseUrl}/#organization`,
     },
     screenshot: `${baseUrl}/pwa-512x512.png`,
     description:
-      `Studio simulasi Fisika, Matematika, Kalkulus 3D, Kimia & Rekayasa Teknik dengan ${TOPICS.length} laboratorium interaktif, pembangun langkah, plotter grafik, dan ${QUESTIONS.length} latihan soal.`,
+      `Platform simulasi matematika, simulasi fisika, kalkulus 3D, kimia, dan teknik interaktif dengan ${TOPICS.length} laboratorium virtual, plotter grafik & ${QUESTIONS.length} soal SI.`,
     offers: {
       '@type': 'Offer',
       price: '0',
@@ -628,14 +630,14 @@ export function buildRouteSeo(rawPathname: string, baseUrl: string): RouteSeo {
   };
 
   return {
-    title: 'mathripay.grafika — Platform Simulasi Sains & Rekayasa',
+    title: 'mathripay.grafika — Simulasi Matematika, Fisika & Teknik',
     description:
-      `Platform simulasi visual mathripay.grafika: jelajahi ${TOPICS.length} lab interaktif, ${TOPICS.length * 2} studi kasus, plotter kalkulus & ${QUESTIONS.length} soal SI Fisika, Matematika & Teknik.`,
+      `Platform simulasi matematika, simulasi fisika, kalkulus 3D, kimia, dan teknik interaktif dengan ${TOPICS.length} laboratorium virtual, plotter grafik & ${QUESTIONS.length} soal SI.`,
     robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
-    heading: 'mathripay.grafika — Ubah persamaan kompleks menjadi pemahaman visual yang presisi.',
-    lead: `Platform simulasi sains, matematika, dan rekayasa teknik oleh Ahmad Rifai (Mechanical Engineer)—jelajahi ${TOPICS.length} laboratorium simulasi interaktif, ${TOPICS.length * 2} studi kasus terstruktur, plotter grafik multi-fungsi, kalkulator teknik berstandar SI/ASME/SNI, serta ${QUESTIONS.length} latihan soal dengan pembahasan.`,
+    heading: 'Simulasi Matematika, Fisika & Teknik Interaktif — mathripay.grafika',
+    lead: `Platform simulasi matematika, simulasi fisika, dan rekayasa teknik oleh Ahmad Rifai (Mechanical Engineer)—jelajahi ${TOPICS.length} laboratorium simulasi interaktif, ${TOPICS.length * 2} studi kasus terstruktur, plotter grafik multi-fungsi, kalkulator teknik berstandar SI/ASME/SNI, serta ${QUESTIONS.length} latihan soal dengan pembahasan.`,
     extraHtml: `<section style="margin-top:1.5rem;">
-      <h2 style="font-size:1.15rem;margin-bottom:0.5rem;">Topik Laboratorium Populer Lintas Disiplin</h2>
+      <h2 style="font-size:1.15rem;margin-bottom:0.5rem;">Topik Laboratorium Simulasi Matematika, Fisika &amp; Teknik</h2>
       <ul style="line-height:1.6;padding-left:1.25rem;">${featuredTopics}</ul>
     </section>`,
     jsonLd: [siteJsonLd, orgJsonLd, appJsonLd, homeNavigationSchema, homeFaqSchema],

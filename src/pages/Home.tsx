@@ -361,7 +361,7 @@ export default function Home() {
         <div className="relative grid items-stretch gap-8 lg:grid-cols-[1fr_1.16fr] lg:gap-12">
           <div className="min-w-0 flex flex-col justify-center">
             <div className="studio-kicker">
-              Platform Simulasi Sains &amp; Rekayasa Modern
+              Simulasi Matematika, Fisika &amp; Teknik Interaktif
             </div>
             <h1 className="balance mt-3.5 font-display text-3xl font-extrabold leading-[1.08] text-[var(--ink)] sm:text-5xl lg:text-[3.15rem]">
               Ubah persamaan kompleks menjadi pemahaman visual yang presisi.
