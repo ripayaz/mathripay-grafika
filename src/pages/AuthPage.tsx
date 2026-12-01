@@ -4,6 +4,7 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { useProgress } from '../lib/progress';
+import { evaluatePasswordRules, getPasswordValidationError } from '../lib/passwordPolicy';
 
 type SignupChannel = 'email' | 'phone';
 type VerifyStep = 'form' | 'verify_email' | 'verify_phone';
@@ -64,7 +66,6 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
   // OTP state
   const [otpCode, setOtpCode] = useState('');
   const [otpToken, setOtpToken] = useState<string | undefined>(undefined);
-  const [sandboxOtp, setSandboxOtp] = useState<string | null>(null);
   const [showPass, setShowPass] = useState(false);
   const [showConfirmPass, setShowConfirmPass] = useState(false);
 
@@ -75,16 +76,17 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   useEffect(() => {
     setMode(defaultMode);
     setStep('form');
     setOtpCode('');
     setOtpToken(undefined);
-    setSandboxOtp(null);
     setError(null);
     setErrorCode(null);
     setNotice(null);
+    setFieldErrors({});
   }, [defaultMode]);
 
   useEffect(() => {
@@ -106,6 +108,16 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     setError(null);
     setErrorCode(null);
     setNotice(null);
+    setFieldErrors({});
+  };
+
+  const clearFieldError = (key: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
   };
 
   const switchMode = (nextMode: 'login' | 'signup', prefillFromIdentifier = false) => {
@@ -122,7 +134,6 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     setMode(nextMode);
     setStep('form');
     setOtpCode('');
-    setSandboxOtp(null);
     clearFeedback();
   };
 
@@ -130,7 +141,6 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     setSignupChannel(next);
     setStep('form');
     setOtpCode('');
-    setSandboxOtp(null);
     clearFeedback();
   };
 
@@ -156,6 +166,28 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     clearFeedback();
+
+    const nextErrors: Record<string, string> = {};
+    if (!identifier.trim()) {
+      nextErrors.identifier = 'Kolom ini wajib diisi.';
+    }
+    const loginPwErr = getPasswordValidationError(loginPassword);
+    if (!loginPassword) {
+      nextErrors.loginPassword = 'Kolom ini wajib diisi.';
+    } else if (loginPwErr) {
+      nextErrors.loginPassword = loginPwErr;
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      setError(
+        nextErrors.loginPassword ||
+          nextErrors.identifier ||
+          'Mohon lengkapi semua kolom yang wajib diisi.'
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
       const res = await login(identifier, loginPassword);
@@ -172,8 +204,43 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     if (e) e.preventDefault();
     clearFeedback();
 
-    if (signupPassword !== confirmPassword) {
-      setError('Konfirmasi kata sandi tidak cocok.');
+    const nextErrors: Record<string, string> = {};
+    if (!name.trim()) {
+      nextErrors.name = 'Kolom ini wajib diisi.';
+    } else if (name.trim().length < 2) {
+      nextErrors.name = 'Nama lengkap minimal 2 karakter.';
+    }
+
+    if (signupChannel === 'email') {
+      if (!email.trim()) {
+        nextErrors.email = 'Kolom ini wajib diisi.';
+      } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        nextErrors.email = 'Format alamat email tidak valid.';
+      }
+    } else if (!phone.trim()) {
+      nextErrors.phone = 'Kolom ini wajib diisi.';
+    }
+
+    const pwError = getPasswordValidationError(signupPassword);
+    if (!signupPassword) {
+      nextErrors.signupPassword = 'Kolom ini wajib diisi.';
+    } else if (pwError) {
+      nextErrors.signupPassword = pwError;
+    }
+
+    if (!confirmPassword) {
+      nextErrors.confirmPassword = 'Kolom ini wajib diisi.';
+    } else if (signupPassword !== confirmPassword) {
+      nextErrors.confirmPassword = 'Konfirmasi kata sandi tidak cocok.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
+      setError(
+        nextErrors.signupPassword ||
+          nextErrors.confirmPassword ||
+          'Mohon lengkapi semua kolom wajib diisi dengan benar.'
+      );
       return;
     }
 
@@ -194,11 +261,8 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
         setStep('verify_email');
         setResendCooldown(45);
         setOtpToken(res.otpToken);
-        setSandboxOtp(res.sandboxOtp || null);
         setNotice(
-          res.deliveryMode === 'email'
-            ? `Kode OTP 6 digit telah dikirim ke kotak masuk ${email.trim().toLowerCase()}.`
-            : `Kode OTP 6 digit dibuat untuk ${email.trim().toLowerCase()} (mode uji — isi SMTP/Resend di server untuk kirim ke Gmail).`
+          `Kode OTP 6 digit telah dikirim ke email ${email.trim().toLowerCase()}. Periksa kotak masuk atau folder Spam Anda.`
         );
       } else {
         const res = await requestPhoneOtp({
@@ -217,13 +281,10 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
         setStep('verify_phone');
         setResendCooldown(45);
         setOtpToken(res.otpToken);
-        setSandboxOtp(res.sandboxOtp || null);
         setNotice(
           res.deliveryMode === 'whatsapp'
             ? `Kode OTP 6 digit telah dikirim ke WhatsApp ${res.phone || phone}.`
-            : res.deliveryMode === 'sms'
-              ? `Kode OTP 6 digit telah dikirim via SMS ke ${res.phone || phone}.`
-              : `Kode OTP 6 digit dibuat untuk WhatsApp ${res.phone || phone} (mode uji — isi FONNTE_TOKEN di server untuk kirim WA otomatis).`
+            : `Kode OTP 6 digit telah dikirim via SMS ke ${res.phone || phone}.`
         );
       }
     } finally {
@@ -235,6 +296,16 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     e.preventDefault();
     setError(null);
     setErrorCode(null);
+
+    if (otpCode.trim().length !== 6) {
+      const msg = !otpCode.trim()
+        ? 'Kolom kode OTP wajib diisi.'
+        : 'Masukkan 6 digit kode verifikasi dengan lengkap.';
+      setFieldErrors({ otpCode: msg });
+      setError(msg);
+      return;
+    }
+
     setSubmitting(true);
     try {
       if (step === 'verify_email') {
@@ -394,43 +465,17 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
           </div>
         )}
 
-        {/* Sandbox delivery box when external SMTP/Resend or Fonnte WhatsApp keys are not yet configured */}
-        {step !== 'form' && sandboxOtp && (
-          <div
-            data-testid="auth-sandbox-otp"
-            className="rounded-xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] px-4 py-3 text-xs space-y-2"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-bold text-[var(--accent)]">
-                Mode Uji OTP ({step === 'verify_email' ? 'Email / Gmail' : 'WhatsApp'})
-              </span>
-              <button
-                type="button"
-                onClick={() => setOtpCode(sandboxOtp)}
-                className="rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-fg)] hover:opacity-90"
-              >
-                Isi Otomatis
-              </button>
-            </div>
-            <p className="text-[var(--muted)] leading-relaxed">
-              {step === 'verify_email'
-                ? 'Gateway email (SMTP_USER/SMTP_PASS atau RESEND_API_KEY) belum dipasang di server, sehingga kode 6 digit ditampilkan sementara di layar:'
-                : 'Gateway WhatsApp (FONNTE_TOKEN) belum dipasang di server, sehingga kode 6 digit ditampilkan sementara di layar:'}
-            </p>
-            <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] py-2 text-center font-mono text-xl font-extrabold tracking-[0.3em] text-[var(--ink)]">
-              {sandboxOtp}
-            </div>
-          </div>
-        )}
-
         {/* LOGIN FORM — Registered Email/Phone + Mandatory Password */}
         {step === 'form' && mode === 'login' && (
           <div className="space-y-4">
-            <form onSubmit={handleLoginSubmit} className="space-y-3.5">
+            <form noValidate onSubmit={handleLoginSubmit} className="space-y-3.5">
               <div className="space-y-1.5">
-                <label htmlFor="auth-identifier" className="block text-xs font-semibold text-[var(--ink)]">
-                  Email atau No. Telepon Terdaftar
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="auth-identifier" className="block text-xs font-semibold text-[var(--ink)]">
+                    Email atau No. Telepon Terdaftar
+                  </label>
+                  <span className="text-[11px] font-semibold text-[var(--danger)]">* Wajib diisi</span>
+                </div>
                 <div className="relative">
                   <User
                     size={15}
@@ -441,20 +486,34 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                     data-testid="auth-input-email"
                     type="text"
                     required
+                    aria-invalid={Boolean(fieldErrors.identifier)}
                     autoComplete="username"
                     autoCapitalize="none"
                     value={identifier}
-                    onChange={(e) => setIdentifier(e.target.value)}
+                    onChange={(e) => {
+                      setIdentifier(e.target.value);
+                      clearFieldError('identifier');
+                    }}
                     placeholder="nama@email.com atau 081234567890"
-                    className="min-h-[44px] w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] py-2 pl-10 pr-3.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                    className={`min-h-[44px] w-full rounded-lg border bg-[var(--bg)] py-2 pl-10 pr-3.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none ${
+                      fieldErrors.identifier
+                        ? 'border-[var(--danger)] focus:border-[var(--danger)]'
+                        : 'border-[var(--border)] focus:border-[var(--accent)]'
+                    }`}
                   />
                 </div>
+                {fieldErrors.identifier && (
+                  <p className="text-[11px] font-medium text-[var(--danger)]">{fieldErrors.identifier}</p>
+                )}
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="auth-login-password" className="block text-xs font-semibold text-[var(--ink)]">
-                  Kata Sandi
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="auth-login-password" className="block text-xs font-semibold text-[var(--ink)]">
+                    Kata Sandi
+                  </label>
+                  <span className="text-[11px] font-semibold text-[var(--danger)]">* Wajib diisi</span>
+                </div>
                 <div className="relative">
                   <Lock
                     size={15}
@@ -465,12 +524,20 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                     data-testid="auth-input-password"
                     type={showPass ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={8}
+                    aria-invalid={Boolean(fieldErrors.loginPassword)}
                     autoComplete="current-password"
                     value={loginPassword}
-                    onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Masukkan kata sandi Anda"
-                    className="min-h-[44px] w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] py-2 pl-10 pr-11 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                    onChange={(e) => {
+                      setLoginPassword(e.target.value);
+                      clearFieldError('loginPassword');
+                    }}
+                    placeholder="Contoh: Rifai@2026"
+                    className={`min-h-[44px] w-full rounded-lg border bg-[var(--bg)] py-2 pl-10 pr-11 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none ${
+                      fieldErrors.loginPassword
+                        ? 'border-[var(--danger)] focus:border-[var(--danger)]'
+                        : 'border-[var(--border)] focus:border-[var(--accent)]'
+                    }`}
                   />
                   <button
                     type="button"
@@ -481,6 +548,10 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                     {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
+                {fieldErrors.loginPassword && (
+                  <p className="text-[11px] font-medium text-[var(--danger)]">{fieldErrors.loginPassword}</p>
+                )}
+                <PasswordRulesChecklist password={loginPassword} />
               </div>
 
               <button
@@ -583,11 +654,14 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
               </button>
             </div>
 
-            <form onSubmit={handleSendSignupVerification} className="space-y-3.5">
+            <form noValidate onSubmit={handleSendSignupVerification} className="space-y-3.5">
               <div className="space-y-1.5">
-                <label htmlFor="auth-signup-name" className="block text-xs font-semibold text-[var(--ink)]">
-                  Nama Lengkap
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="auth-signup-name" className="block text-xs font-semibold text-[var(--ink)]">
+                    Nama Lengkap
+                  </label>
+                  <span className="text-[11px] font-semibold text-[var(--danger)]">* Wajib diisi</span>
+                </div>
                 <div className="relative">
                   <User
                     size={15}
@@ -600,20 +674,34 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                     required
                     minLength={2}
                     maxLength={60}
+                    aria-invalid={Boolean(fieldErrors.name)}
                     autoComplete="name"
                     value={name}
-                    onChange={(e) => setName(e.target.value)}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      clearFieldError('name');
+                    }}
                     placeholder="Nama lengkap Anda"
-                    className="min-h-[44px] w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] py-2 pl-10 pr-3.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                    className={`min-h-[44px] w-full rounded-lg border bg-[var(--bg)] py-2 pl-10 pr-3.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none ${
+                      fieldErrors.name
+                        ? 'border-[var(--danger)] focus:border-[var(--danger)]'
+                        : 'border-[var(--border)] focus:border-[var(--accent)]'
+                    }`}
                   />
                 </div>
+                {fieldErrors.name && (
+                  <p className="text-[11px] font-medium text-[var(--danger)]">{fieldErrors.name}</p>
+                )}
               </div>
 
               {signupChannel === 'email' ? (
                 <div className="space-y-1.5">
-                  <label htmlFor="auth-signup-email" className="block text-xs font-semibold text-[var(--ink)]">
-                    Alamat Email
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="auth-signup-email" className="block text-xs font-semibold text-[var(--ink)]">
+                      Alamat Email
+                    </label>
+                    <span className="text-[11px] font-semibold text-[var(--danger)]">* Wajib diisi</span>
+                  </div>
                   <div className="relative">
                     <Mail
                       size={15}
@@ -624,20 +712,34 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                       data-testid="auth-input-email"
                       type="email"
                       required
+                      aria-invalid={Boolean(fieldErrors.email)}
                       autoComplete="email"
                       autoCapitalize="none"
                       value={email}
-                      onChange={(e) => setEmail(e.target.value)}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        clearFieldError('email');
+                      }}
                       placeholder="nama@gmail.com"
-                      className="min-h-[44px] w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] py-2 pl-10 pr-3.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                      className={`min-h-[44px] w-full rounded-lg border bg-[var(--bg)] py-2 pl-10 pr-3.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none ${
+                        fieldErrors.email
+                          ? 'border-[var(--danger)] focus:border-[var(--danger)]'
+                          : 'border-[var(--border)] focus:border-[var(--accent)]'
+                      }`}
                     />
                   </div>
+                  {fieldErrors.email && (
+                    <p className="text-[11px] font-medium text-[var(--danger)]">{fieldErrors.email}</p>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-1.5">
-                  <label htmlFor="auth-signup-phone" className="block text-xs font-semibold text-[var(--ink)]">
-                    Nomor Telepon / WhatsApp
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="auth-signup-phone" className="block text-xs font-semibold text-[var(--ink)]">
+                      Nomor Telepon / WhatsApp
+                    </label>
+                    <span className="text-[11px] font-semibold text-[var(--danger)]">* Wajib diisi</span>
+                  </div>
                   <div className="relative">
                     <Phone
                       size={15}
@@ -649,13 +751,24 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                       type="tel"
                       inputMode="tel"
                       required
+                      aria-invalid={Boolean(fieldErrors.phone)}
                       autoComplete="tel"
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
+                      onChange={(e) => {
+                        setPhone(e.target.value);
+                        clearFieldError('phone');
+                      }}
                       placeholder="081234567890 atau +62812..."
-                      className="min-h-[44px] w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] py-2 pl-10 pr-3.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                      className={`min-h-[44px] w-full rounded-lg border bg-[var(--bg)] py-2 pl-10 pr-3.5 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none ${
+                        fieldErrors.phone
+                          ? 'border-[var(--danger)] focus:border-[var(--danger)]'
+                          : 'border-[var(--border)] focus:border-[var(--accent)]'
+                      }`}
                     />
                   </div>
+                  {fieldErrors.phone && (
+                    <p className="text-[11px] font-medium text-[var(--danger)]">{fieldErrors.phone}</p>
+                  )}
                 </div>
               )}
 
@@ -684,9 +797,12 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="auth-signup-password" className="block text-xs font-semibold text-[var(--ink)]">
-                  Kata Sandi <span className="font-normal text-[var(--muted)]">(min. 6 karakter)</span>
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="auth-signup-password" className="block text-xs font-semibold text-[var(--ink)]">
+                    Kata Sandi
+                  </label>
+                  <span className="text-[11px] font-semibold text-[var(--danger)]">* Wajib diisi</span>
+                </div>
                 <div className="relative">
                   <Lock
                     size={15}
@@ -697,12 +813,20 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                     data-testid="auth-input-password"
                     type={showPass ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={8}
+                    aria-invalid={Boolean(fieldErrors.signupPassword)}
                     autoComplete="new-password"
                     value={signupPassword}
-                    onChange={(e) => setSignupPassword(e.target.value)}
-                    placeholder="Buat kata sandi"
-                    className="min-h-[44px] w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] py-2 pl-10 pr-11 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                    onChange={(e) => {
+                      setSignupPassword(e.target.value);
+                      clearFieldError('signupPassword');
+                    }}
+                    placeholder="Contoh: Rifai@2026"
+                    className={`min-h-[44px] w-full rounded-lg border bg-[var(--bg)] py-2 pl-10 pr-11 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none ${
+                      fieldErrors.signupPassword
+                        ? 'border-[var(--danger)] focus:border-[var(--danger)]'
+                        : 'border-[var(--border)] focus:border-[var(--accent)]'
+                    }`}
                   />
                   <button
                     type="button"
@@ -713,12 +837,19 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                     {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
+                {fieldErrors.signupPassword && (
+                  <p className="text-[11px] font-medium text-[var(--danger)]">{fieldErrors.signupPassword}</p>
+                )}
+                <PasswordRulesChecklist password={signupPassword} />
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="auth-signup-confirm" className="block text-xs font-semibold text-[var(--ink)]">
-                  Konfirmasi Kata Sandi
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="auth-signup-confirm" className="block text-xs font-semibold text-[var(--ink)]">
+                    Konfirmasi Kata Sandi
+                  </label>
+                  <span className="text-[11px] font-semibold text-[var(--danger)]">* Wajib diisi</span>
+                </div>
                 <div className="relative">
                   <Lock
                     size={15}
@@ -729,12 +860,20 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                     data-testid="auth-input-confirm-password"
                     type={showConfirmPass ? 'text' : 'password'}
                     required
-                    minLength={6}
+                    minLength={8}
+                    aria-invalid={Boolean(fieldErrors.confirmPassword)}
                     autoComplete="new-password"
                     value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Ulangi kata sandi"
-                    className="min-h-[44px] w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] py-2 pl-10 pr-11 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
+                    onChange={(e) => {
+                      setConfirmPassword(e.target.value);
+                      clearFieldError('confirmPassword');
+                    }}
+                    placeholder="Ulangi kata sandi yang sama"
+                    className={`min-h-[44px] w-full rounded-lg border bg-[var(--bg)] py-2 pl-10 pr-11 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:outline-none ${
+                      fieldErrors.confirmPassword
+                        ? 'border-[var(--danger)] focus:border-[var(--danger)]'
+                        : 'border-[var(--border)] focus:border-[var(--accent)]'
+                    }`}
                   />
                   <button
                     type="button"
@@ -745,9 +884,9 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                     {showConfirmPass ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
-                {confirmPassword && signupPassword !== confirmPassword && (
+                {(fieldErrors.confirmPassword || (confirmPassword && signupPassword !== confirmPassword)) && (
                   <p className="text-[11px] font-medium text-[var(--danger)]">
-                    Konfirmasi kata sandi belum cocok.
+                    {fieldErrors.confirmPassword || 'Konfirmasi kata sandi belum cocok.'}
                   </p>
                 )}
               </div>
@@ -818,11 +957,14 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
 
         {/* OTP VERIFICATION STEP (EMAIL OR PHONE SIGNUP) */}
         {step !== 'form' && (
-          <form onSubmit={handleVerifySignupCode} className="space-y-4">
+          <form noValidate onSubmit={handleVerifySignupCode} className="space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="auth-otp" className="block text-xs font-semibold text-[var(--ink)]">
-                Kode Verifikasi (6 digit)
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="auth-otp" className="block text-xs font-semibold text-[var(--ink)]">
+                  Kode Verifikasi (6 digit)
+                </label>
+                <span className="text-[11px] font-semibold text-[var(--danger)]">* Wajib diisi</span>
+              </div>
               <div className="relative">
                 <KeyRound
                   size={15}
@@ -835,20 +977,31 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                   inputMode="numeric"
                   autoComplete="one-time-code"
                   required
+                  aria-invalid={Boolean(fieldErrors.otpCode)}
                   maxLength={6}
                   pattern="\d{6}"
                   value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  onChange={(e) => {
+                    setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    clearFieldError('otpCode');
+                  }}
                   placeholder="000000"
-                  className="min-h-[48px] w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] py-2 pl-10 pr-4 text-center font-mono text-lg font-bold tracking-[0.35em] text-[var(--ink)] placeholder:tracking-[0.2em] placeholder:text-[var(--muted)]/60 focus:border-[var(--accent)] focus:outline-none"
+                  className={`min-h-[48px] w-full rounded-lg border bg-[var(--bg)] py-2 pl-10 pr-4 text-center font-mono text-lg font-bold tracking-[0.35em] text-[var(--ink)] placeholder:tracking-[0.2em] placeholder:text-[var(--muted)]/60 focus:outline-none ${
+                    fieldErrors.otpCode
+                      ? 'border-[var(--danger)] focus:border-[var(--danger)]'
+                      : 'border-[var(--border)] focus:border-[var(--accent)]'
+                  }`}
                 />
               </div>
+              {fieldErrors.otpCode && (
+                <p className="text-[11px] font-medium text-[var(--danger)]">{fieldErrors.otpCode}</p>
+              )}
             </div>
 
             <button
               type="submit"
               data-testid="auth-verify-otp-btn"
-              disabled={submitting || otpCode.length !== 6}
+              disabled={submitting}
               className="min-h-[44px] flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-fg)] transition-opacity hover:opacity-90 disabled:opacity-60"
             >
               {submitting ? 'Memverifikasi...' : 'Verifikasi & Buat Akun'}
@@ -871,7 +1024,6 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                 onClick={() => {
                   setStep('form');
                   setOtpCode('');
-                  setSandboxOtp(null);
                   clearFeedback();
                 }}
                 className="inline-flex items-center gap-1 font-medium text-[var(--muted)] hover:text-[var(--ink)]"
@@ -883,6 +1035,47 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
           </form>
         )}
       </section>
+    </div>
+  );
+}
+
+function PasswordRulesChecklist({ password }: { password: string }) {
+  const rules = evaluatePasswordRules(password);
+  const items = [
+    { key: 'len', label: 'Min. 8 karakter', met: rules.minLength },
+    { key: 'letter', label: 'Huruf (A–Z / a–z)', met: rules.hasLetter },
+    { key: 'number', label: 'Angka (0–9)', met: rules.hasNumber },
+    { key: 'symbol', label: 'Kode/simbol (!@#$ dll.)', met: rules.hasSymbol },
+  ];
+
+  return (
+    <div
+      data-testid="password-rules-checklist"
+      className="rounded-lg border border-[var(--border)] bg-[var(--surface-subtle)] px-3 py-2.5 space-y-1.5"
+    >
+      <div className="text-[11px] font-medium text-[var(--muted)]">
+        Wajib kombinasi huruf, angka, dan kode/simbol <span className="text-[var(--ink)]">(contoh: Rifai@2026)</span>
+      </div>
+      <div className="grid grid-cols-2 gap-x-2.5 gap-y-1">
+        {items.map((item) => (
+          <div
+            key={item.key}
+            className={`flex items-center gap-1.5 text-[11px] ${
+              item.met
+                ? 'font-semibold text-[var(--success)]'
+                : password.length > 0
+                  ? 'text-[var(--ink)]/75'
+                  : 'text-[var(--muted)]'
+            }`}
+          >
+            <Check
+              size={12}
+              className={`shrink-0 ${item.met ? 'opacity-100' : 'opacity-35'}`}
+            />
+            <span>{item.label}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

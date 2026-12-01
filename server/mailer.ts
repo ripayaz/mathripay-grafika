@@ -21,13 +21,18 @@ function escapeHtml(raw: string): string {
 
 export function getMailerStatus(): MailerStatus {
   const resendKey = process.env.RESEND_API_KEY?.trim();
-  if (resendKey) {
-    return { configured: true, provider: 'resend' };
-  }
   const smtpUser = process.env.SMTP_USER?.trim();
   const smtpPass = process.env.SMTP_PASS?.trim();
+  const smtpFrom = process.env.SMTP_FROM?.trim();
+
+  if (resendKey && smtpFrom) {
+    return { configured: true, provider: 'resend' };
+  }
   if (smtpUser && smtpPass) {
     return { configured: true, provider: 'smtp' };
+  }
+  if (resendKey) {
+    return { configured: true, provider: 'resend' };
   }
   return { configured: false, provider: 'none' };
 }
@@ -61,7 +66,7 @@ export async function sendPhoneOtp(input: {
       ok: false,
       code: 'PHONE_GATEWAY_NOT_CONFIGURED',
       error:
-        'Pengiriman OTP WhatsApp/SMS belum aktif di server (perlu FONNTE_TOKEN atau TWILIO_*). Silakan gunakan tab No. HP + Kata Sandi atau masuk dengan Google.',
+        'Pengiriman OTP WhatsApp belum aktif di server. Tambahkan variabel lingkungan FONNTE_TOKEN (atau TWILIO_*) pada pengaturan server / Vercel.',
     };
   }
 
@@ -157,7 +162,7 @@ export async function sendOtpEmail(input: {
       ok: false,
       code: 'MAILER_NOT_CONFIGURED',
       error:
-        'Pengiriman OTP email belum dikonfigurasi di server (SMTP_USER/SMTP_PASS atau RESEND_API_KEY). Gunakan tombol Lanjutkan dengan Google atau Kata Sandi.',
+        'Pengiriman OTP email belum aktif di server. Tambahkan SMTP_USER & SMTP_PASS (App Password Gmail) atau RESEND_API_KEY pada pengaturan server / Vercel.',
     };
   }
 
@@ -217,11 +222,15 @@ export async function sendOtpEmail(input: {
         }),
       });
       if (!resp.ok) {
-        console.error('[Mailer/Resend] HTTP', resp.status);
+        const errPayload = (await resp.json().catch(() => null)) as { message?: string } | null;
+        console.error('[Mailer/Resend] HTTP', resp.status, errPayload?.message || '');
         return {
           ok: false,
           code: 'SEND_FAILED',
-          error: 'Gagal mengirim email OTP. Pastikan konfigurasi email pengirim valid.',
+          error:
+            resp.status === 403 && !process.env.SMTP_FROM?.trim()
+              ? 'Resend mode uji tidak bisa mengirim ke email pendaftar lain. Verifikasi domain di Resend (SMTP_FROM) atau gunakan Gmail SMTP (SMTP_USER & SMTP_PASS).'
+              : 'Gagal mengirim email OTP. Pastikan konfigurasi email pengirim valid.',
         };
       }
       return { ok: true, provider: 'resend' };

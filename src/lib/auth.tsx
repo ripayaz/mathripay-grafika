@@ -72,8 +72,7 @@ interface AuthContextValue {
     error?: string;
     code?: string;
     expiresInSec?: number;
-    deliveryMode?: 'email' | 'sandbox';
-    sandboxOtp?: string;
+    deliveryMode?: 'email';
     otpToken?: string;
   }>;
   verifySignupOtp: (input: {
@@ -98,8 +97,7 @@ interface AuthContextValue {
     code?: string;
     phone?: string;
     expiresInSec?: number;
-    deliveryMode?: 'whatsapp' | 'sms' | 'sandbox';
-    sandboxOtp?: string;
+    deliveryMode?: 'whatsapp' | 'sms';
     otpToken?: string;
   }>;
   verifyPhoneOtp: (input: {
@@ -667,8 +665,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return {
         ok: true,
         expiresInSec: Number(data.expiresInSec) || 600,
-        deliveryMode: (data.deliveryMode === 'sandbox' ? 'sandbox' : 'email') as 'email' | 'sandbox',
-        sandboxOtp: typeof data.sandboxOtp === 'string' ? data.sandboxOtp : undefined,
+        deliveryMode: 'email' as const,
         otpToken: typeof data.otpToken === 'string' ? data.otpToken : undefined,
       };
     } catch {
@@ -762,14 +759,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ok: true,
         phone: String(data.phone || input.phone),
         expiresInSec: Number(data.expiresInSec) || 600,
-        deliveryMode: (
-          data.deliveryMode === 'sandbox'
-            ? 'sandbox'
-            : data.deliveryMode === 'whatsapp'
-              ? 'whatsapp'
-              : 'sms'
-        ) as 'whatsapp' | 'sms' | 'sandbox',
-        sandboxOtp: typeof data.sandboxOtp === 'string' ? data.sandboxOtp : undefined,
+        deliveryMode: (data.deliveryMode === 'whatsapp' ? 'whatsapp' : 'sms') as 'whatsapp' | 'sms',
         otpToken: typeof data.otpToken === 'string' ? data.otpToken : undefined,
       };
     } catch {

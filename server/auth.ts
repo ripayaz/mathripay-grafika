@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { getDb } from './db.ts';
+import { getPasswordValidationError } from '../src/lib/passwordPolicy.ts';
 
 export interface UserProgressData {
   xp: number;
@@ -357,8 +358,9 @@ export function createUser(input: {
   if (email === 'ahmadrifai7508@gmail.com') {
     return { ok: false, error: 'Alamat email ini tidak tersedia untuk pendaftaran kata sandi.' };
   }
-  if (password.length < 6) {
-    return { ok: false, error: 'Kata sandi minimal 6 karakter.' };
+  const passwordError = getPasswordValidationError(password);
+  if (passwordError) {
+    return { ok: false, error: passwordError };
   }
 
   const db = getDb();
@@ -422,8 +424,9 @@ export function prepareSignupOtp(input: {
       error: 'Email pengelola menggunakan tombol Lanjutkan dengan Google.',
     };
   }
-  if (password.length < 6) {
-    return { ok: false, code: 'INVALID_INPUT', error: 'Kata sandi minimal 6 karakter.' };
+  const passwordError = getPasswordValidationError(password);
+  if (passwordError) {
+    return { ok: false, code: 'INVALID_INPUT', error: passwordError };
   }
 
   const db = getDb();
@@ -923,8 +926,9 @@ export function signupWithPhonePassword(input: {
   if (!phone) {
     return { ok: false, code: 'INVALID_INPUT', error: 'Format nomor HP tidak valid. Gunakan 08... atau +628...' };
   }
-  if (password.length < 6) {
-    return { ok: false, code: 'INVALID_INPUT', error: 'Kata sandi minimal 6 karakter.' };
+  const passwordError = getPasswordValidationError(password);
+  if (passwordError) {
+    return { ok: false, code: 'INVALID_INPUT', error: passwordError };
   }
 
   const db = getDb();
@@ -1059,8 +1063,9 @@ export function preparePhoneOtp(input: {
   }
 
   const password = input.password || '';
-  if (password.length < 6) {
-    return { ok: false, code: 'INVALID_INPUT', error: 'Kata sandi minimal 6 karakter.' };
+  const passwordError = getPasswordValidationError(password);
+  if (passwordError) {
+    return { ok: false, code: 'INVALID_INPUT', error: passwordError };
   }
 
   const db = getDb();
@@ -1302,8 +1307,9 @@ export function changeUserPassword(
   currentPassword: string,
   newPassword: string
 ): { ok: true } | { ok: false; error: string } {
-  if (newPassword.length < 6) {
-    return { ok: false, error: 'Kata sandi baru minimal 6 karakter.' };
+  const passwordError = getPasswordValidationError(newPassword);
+  if (passwordError) {
+    return { ok: false, error: passwordError };
   }
   const db = getDb();
   const row = db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId) as unknown as UserRow | undefined;

@@ -409,19 +409,6 @@ app.post('/api/auth/signup/request-otp', async (req, res) => {
     return;
   }
 
-  const mailerStatus = getMailerStatus();
-  if (!mailerStatus.configured) {
-    res.json({
-      ok: true,
-      email: prep.email,
-      expiresInSec: prep.expiresInSec,
-      deliveryMode: 'sandbox',
-      sandboxOtp: prep.code,
-      otpToken: prep.otpToken,
-    });
-    return;
-  }
-
   const sent = await sendOtpEmail({
     to: prep.email,
     name: prep.name,
@@ -430,7 +417,7 @@ app.post('/api/auth/signup/request-otp', async (req, res) => {
   });
   if (!sent.ok) {
     cancelPendingOtp(prep.otpId);
-    res.status(502).json({
+    res.status(sent.code === 'MAILER_NOT_CONFIGURED' ? 503 : 502).json({
       code: sent.code,
       error: sent.error,
     });
@@ -656,19 +643,6 @@ app.post('/api/auth/phone/request-otp', async (req, res) => {
     return;
   }
 
-  const phoneGateway = getPhoneMailerStatus();
-  if (!phoneGateway.configured) {
-    res.json({
-      ok: true,
-      phone: prep.phone,
-      expiresInSec: prep.expiresInSec,
-      deliveryMode: 'sandbox',
-      sandboxOtp: prep.code,
-      otpToken: prep.otpToken,
-    });
-    return;
-  }
-
   const sent = await sendPhoneOtp({
     toPhone: prep.phone,
     name: prep.name,
@@ -677,7 +651,7 @@ app.post('/api/auth/phone/request-otp', async (req, res) => {
   });
   if (!sent.ok) {
     cancelPendingOtp(prep.otpId);
-    res.status(502).json({
+    res.status(sent.code === 'PHONE_GATEWAY_NOT_CONFIGURED' ? 503 : 502).json({
       code: sent.code,
       error: sent.error,
     });
