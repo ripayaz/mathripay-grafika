@@ -417,6 +417,7 @@ app.post('/api/auth/signup/request-otp', async (req, res) => {
       expiresInSec: prep.expiresInSec,
       deliveryMode: 'sandbox',
       sandboxOtp: prep.code,
+      otpToken: prep.otpToken,
     });
     return;
   }
@@ -441,6 +442,7 @@ app.post('/api/auth/signup/request-otp', async (req, res) => {
     email: prep.email,
     expiresInSec: prep.expiresInSec,
     deliveryMode: 'email',
+    otpToken: prep.otpToken,
   });
 });
 
@@ -450,7 +452,7 @@ app.post('/api/auth/signup/verify-otp', (req, res) => {
     res.status(429).json({ error: 'Terlalu banyak percobaan verifikasi. Coba lagi sebentar.' });
     return;
   }
-  const { email, code, initialProgress } = req.body ?? {};
+  const { email, code, otpToken, initialProgress } = req.body ?? {};
   if (typeof email !== 'string' || typeof code !== 'string') {
     res.status(400).json({ error: 'Email dan kode OTP 6 digit wajib diisi.' });
     return;
@@ -459,6 +461,7 @@ app.post('/api/auth/signup/verify-otp', (req, res) => {
   const result = verifySignupOtpAndCreateUser({
     email,
     code,
+    otpToken: typeof otpToken === 'string' ? otpToken : undefined,
     signupIp: clientIp,
     signupDevice: `${uaInfo.browser} · ${uaInfo.os} (${uaInfo.device})`,
     initialProgress,
@@ -661,6 +664,7 @@ app.post('/api/auth/phone/request-otp', async (req, res) => {
       expiresInSec: prep.expiresInSec,
       deliveryMode: 'sandbox',
       sandboxOtp: prep.code,
+      otpToken: prep.otpToken,
     });
     return;
   }
@@ -683,7 +687,8 @@ app.post('/api/auth/phone/request-otp', async (req, res) => {
     ok: true,
     phone: prep.phone,
     expiresInSec: prep.expiresInSec,
-    deliveryMode: 'sms',
+    deliveryMode: sent.provider === 'fonnte' ? 'whatsapp' : 'sms',
+    otpToken: prep.otpToken,
   });
 });
 
@@ -693,7 +698,7 @@ app.post('/api/auth/phone/verify-otp', (req, res) => {
     res.status(429).json({ error: 'Terlalu banyak percobaan verifikasi. Coba lagi sebentar.' });
     return;
   }
-  const { mode, phone, code, initialProgress } = req.body ?? {};
+  const { mode, phone, code, otpToken, initialProgress } = req.body ?? {};
   if (mode === 'login') {
     res.status(403).json({
       code: 'PASSWORD_REQUIRED',
@@ -710,6 +715,7 @@ app.post('/api/auth/phone/verify-otp', (req, res) => {
     mode: 'signup',
     phone,
     code,
+    otpToken: typeof otpToken === 'string' ? otpToken : undefined,
     ip: clientIp,
     device: `${uaInfo.browser} · ${uaInfo.os} (${uaInfo.device})`,
     initialProgress,

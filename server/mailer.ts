@@ -81,14 +81,18 @@ export async function sendPhoneOtp(input: {
         body: new URLSearchParams({
           target: targetDigits,
           message: msg,
+          countryCode: '62',
         }).toString(),
       });
-      if (!resp.ok) {
-        console.error('[PhoneMailer/Fonnte] HTTP', resp.status);
+      const result = (await resp.json().catch(() => null)) as { status?: boolean; reason?: string } | null;
+      if (!resp.ok || result?.status === false) {
+        console.error('[PhoneMailer/Fonnte] Failed:', resp.status, result?.reason || '');
         return {
           ok: false,
           code: 'SEND_FAILED',
-          error: 'Gagal mengirim OTP WhatsApp. Periksa nomor tujuan atau token Fonnte.',
+          error: result?.reason
+            ? `Gagal mengirim OTP WhatsApp (${result.reason}).`
+            : 'Gagal mengirim OTP WhatsApp. Periksa nomor tujuan atau koneksi perangkat Fonnte.',
         };
       }
       return { ok: true, provider: 'fonnte' };

@@ -74,10 +74,12 @@ interface AuthContextValue {
     expiresInSec?: number;
     deliveryMode?: 'email' | 'sandbox';
     sandboxOtp?: string;
+    otpToken?: string;
   }>;
   verifySignupOtp: (input: {
     email: string;
     code: string;
+    otpToken?: string;
     initialProgress?: ProgressState;
   }) => Promise<{ ok: boolean; error?: string; user?: AuthUser }>;
   loginWithPhone: (
@@ -96,13 +98,15 @@ interface AuthContextValue {
     code?: string;
     phone?: string;
     expiresInSec?: number;
-    deliveryMode?: 'sms' | 'sandbox';
+    deliveryMode?: 'whatsapp' | 'sms' | 'sandbox';
     sandboxOtp?: string;
+    otpToken?: string;
   }>;
   verifyPhoneOtp: (input: {
     mode: 'signup';
     phone: string;
     code: string;
+    otpToken?: string;
     initialProgress?: ProgressState;
   }) => Promise<{ ok: boolean; error?: string; user?: AuthUser }>;
   requestEmailVerifyOtp: () => Promise<{ ok: boolean; error?: string; expiresInSec?: number }>;
@@ -665,6 +669,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         expiresInSec: Number(data.expiresInSec) || 600,
         deliveryMode: (data.deliveryMode === 'sandbox' ? 'sandbox' : 'email') as 'email' | 'sandbox',
         sandboxOtp: typeof data.sandboxOtp === 'string' ? data.sandboxOtp : undefined,
+        otpToken: typeof data.otpToken === 'string' ? data.otpToken : undefined,
       };
     } catch {
       return { ok: false, error: 'Tidak dapat terhubung ke server.' };
@@ -674,6 +679,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const verifySignupOtp = async (input: {
     email: string;
     code: string;
+    otpToken?: string;
     initialProgress?: ProgressState;
   }) => {
     try {
@@ -756,8 +762,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ok: true,
         phone: String(data.phone || input.phone),
         expiresInSec: Number(data.expiresInSec) || 600,
-        deliveryMode: (data.deliveryMode === 'sandbox' ? 'sandbox' : 'sms') as 'sms' | 'sandbox',
+        deliveryMode: (
+          data.deliveryMode === 'sandbox'
+            ? 'sandbox'
+            : data.deliveryMode === 'whatsapp'
+              ? 'whatsapp'
+              : 'sms'
+        ) as 'whatsapp' | 'sms' | 'sandbox',
         sandboxOtp: typeof data.sandboxOtp === 'string' ? data.sandboxOtp : undefined,
+        otpToken: typeof data.otpToken === 'string' ? data.otpToken : undefined,
       };
     } catch {
       return { ok: false, error: 'Tidak dapat terhubung ke server.' };
@@ -768,6 +781,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     mode: 'signup';
     phone: string;
     code: string;
+    otpToken?: string;
     initialProgress?: ProgressState;
   }) => {
     try {

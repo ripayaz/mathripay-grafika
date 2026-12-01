@@ -126,6 +126,57 @@ function verifyOtpHash(code: string, stored: string): boolean {
   return crypto.timingSafeEqual(keyBuf, derivedBuf);
 }
 
+const EPHEMERAL_OTP_SECRET = crypto.randomBytes(32).toString('hex');
+
+function getOtpSigningKey(): string {
+  const envKey =
+    process.env.AUTH_SECRET?.trim() ||
+    process.env.SESSION_SECRET?.trim() ||
+    process.env.VERCEL_PROJECT_ID?.trim() ||
+    process.env.VERCEL_URL?.trim();
+  if (envKey) {
+    return crypto.createHash('sha256').update(`mathripay-otp-v1:${envKey}`).digest('hex');
+  }
+  return EPHEMERAL_OTP_SECRET;
+}
+
+interface SignedOtpEnvelope {
+  purpose: 'signup' | 'phone_signup';
+  target: string;
+  name: string;
+  role: string;
+  passwordHash: string;
+  otpHash: string;
+  exp: number;
+}
+
+function signOtpEnvelope(payload: SignedOtpEnvelope): string {
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', getOtpSigningKey()).update(body).digest('base64url');
+  return `${body}.${sig}`;
+}
+
+function verifyOtpEnvelope(token: string | undefined): SignedOtpEnvelope | null {
+  if (!token || typeof token !== 'string') return null;
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [body, sig] = parts;
+  if (!body || !sig) return null;
+  const expectedSig = crypto.createHmac('sha256', getOtpSigningKey()).update(body).digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as SignedOtpEnvelope;
+    if (!parsed || typeof parsed.target !== 'string' || typeof parsed.otpHash !== 'string') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 function sanitizeProgress(raw: Partial<UserProgressData> | undefined): UserProgressData {
   if (!raw || typeof raw !== 'object') {
     return { ...DEFAULT_PROGRESS, streak: { count: 0, lastDay: null }, visited: {}, topics: {} };
@@ -351,7 +402,7 @@ export function prepareSignupOtp(input: {
   password: string;
   role?: string;
 }):
-  | { ok: true; otpId: string; email: string; name: string; code: string; expiresInSec: number }
+  | { ok: true; otpId: string; email: string; name: string; code: string; expiresInSec: number; otpToken: string }
   | { ok: false; code: 'INVALID_INPUT' | 'EMAIL_EXISTS' | 'COOLDOWN'; error: string } {
   const name = input.name.trim().slice(0, 60);
   const email = input.email.trim().toLowerCase().slice(0, 120);
@@ -405,12 +456,24 @@ export function prepareSignupOtp(input: {
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
   const expiresIso = new Date(now + OTP_TTL_MS).toISOString();
+  const passwordHash = hashPassword(password);
+  const otpHash = hashOtp(code);
 
   db.prepare(`DELETE FROM email_otps WHERE email = ? AND purpose = 'signup'`).run(email);
   db.prepare(`
     INSERT INTO email_otps (id, email, purpose, name, role, password_hash, otp_hash, attempts, expires_at, created_at)
     VALUES (?, ?, 'signup', ?, ?, ?, ?, 0, ?, ?)
-  `).run(otpId, email, name, role, hashPassword(password), hashOtp(code), expiresIso, nowIso);
+  `).run(otpId, email, name, role, passwordHash, otpHash, expiresIso, nowIso);
+
+  const otpToken = signOtpEnvelope({
+    purpose: 'signup',
+    target: email,
+    name,
+    role,
+    passwordHash,
+    otpHash,
+    exp: now + OTP_TTL_MS,
+  });
 
   return {
     ok: true,
@@ -419,6 +482,7 @@ export function prepareSignupOtp(input: {
     name,
     code,
     expiresInSec: Math.round(OTP_TTL_MS / 1000),
+    otpToken,
   };
 }
 
@@ -431,6 +495,7 @@ export function cancelPendingOtp(otpId: string): void {
 export function verifySignupOtpAndCreateUser(input: {
   email: string;
   code: string;
+  otpToken?: string;
   signupIp?: string;
   signupDevice?: string;
   initialProgress?: Partial<UserProgressData>;
@@ -458,28 +523,45 @@ export function verifySignupOtpAndCreateUser(input: {
       }
     | undefined;
 
-  if (!otpRow) {
-    return { ok: false, error: 'Belum ada permintaan kode OTP. Silakan kirim kode OTP terlebih dahulu.' };
-  }
+  let resolvedName = '';
+  let resolvedRole = 'Pelajar SMA';
+  let resolvedPasswordHash = '';
 
-  if (new Date(otpRow.expires_at).getTime() <= Date.now()) {
-    db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
-    return { ok: false, error: 'Kode OTP sudah kedaluwarsa. Silakan kirim ulang kode baru.' };
-  }
-
-  if (otpRow.attempts >= OTP_MAX_ATTEMPTS) {
-    db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
-    return { ok: false, error: 'Terlalu banyak percobaan salah. Silakan minta kode OTP baru.' };
-  }
-
-  if (!verifyOtpHash(code, otpRow.otp_hash)) {
-    db.prepare(`UPDATE email_otps SET attempts = attempts + 1 WHERE id = ?`).run(otpRow.id);
-    return { ok: false, error: 'Kode OTP tidak sesuai. Periksa kembali email Anda.' };
+  if (otpRow) {
+    if (new Date(otpRow.expires_at).getTime() <= Date.now()) {
+      db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
+      return { ok: false, error: 'Kode OTP sudah kedaluwarsa. Silakan kirim ulang kode baru.' };
+    }
+    if (otpRow.attempts >= OTP_MAX_ATTEMPTS) {
+      db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
+      return { ok: false, error: 'Terlalu banyak percobaan salah. Silakan minta kode OTP baru.' };
+    }
+    if (!verifyOtpHash(code, otpRow.otp_hash)) {
+      db.prepare(`UPDATE email_otps SET attempts = attempts + 1 WHERE id = ?`).run(otpRow.id);
+      return { ok: false, error: 'Kode OTP tidak sesuai. Periksa kembali email Anda.' };
+    }
+    resolvedName = otpRow.name;
+    resolvedRole = otpRow.role;
+    resolvedPasswordHash = otpRow.password_hash;
+  } else {
+    const env = verifyOtpEnvelope(input.otpToken);
+    if (!env || env.purpose !== 'signup' || env.target !== email) {
+      return { ok: false, error: 'Belum ada permintaan kode OTP. Silakan kirim kode OTP terlebih dahulu.' };
+    }
+    if (env.exp <= Date.now()) {
+      return { ok: false, error: 'Kode OTP sudah kedaluwarsa. Silakan kirim ulang kode baru.' };
+    }
+    if (!verifyOtpHash(code, env.otpHash)) {
+      return { ok: false, error: 'Kode OTP tidak sesuai. Periksa kembali email Anda.' };
+    }
+    resolvedName = env.name;
+    resolvedRole = env.role;
+    resolvedPasswordHash = env.passwordHash;
   }
 
   const existing = db.prepare(`SELECT id FROM users WHERE email = ?`).get(email) as { id: string } | undefined;
   if (existing) {
-    db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
+    if (otpRow) db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
     return { ok: false, error: 'Email tersebut sudah terdaftar. Silakan langsung masuk.' };
   }
 
@@ -496,10 +578,10 @@ export function verifySignupOtpAndCreateUser(input: {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', '{}', 1)
   `).run(
     id,
-    otpRow.name,
+    resolvedName,
     email,
-    otpRow.role,
-    otpRow.password_hash,
+    resolvedRole,
+    resolvedPasswordHash,
     signupIp,
     signupDevice,
     now,
@@ -511,9 +593,9 @@ export function verifySignupOtpAndCreateUser(input: {
 
   recordAuthEvent({
     userId: id,
-    name: otpRow.name,
+    name: resolvedName,
     email,
-    role: otpRow.role,
+    role: resolvedRole,
     provider: 'email',
     eventType: 'signup',
     ip: signupIp,
@@ -964,7 +1046,7 @@ export function preparePhoneOtp(input: {
   password: string;
   role?: string;
 }):
-  | { ok: true; otpId: string; phone: string; name: string; code: string; expiresInSec: number }
+  | { ok: true; otpId: string; phone: string; name: string; code: string; expiresInSec: number; otpToken: string }
   | { ok: false; code: 'INVALID_INPUT' | 'PHONE_EXISTS' | 'COOLDOWN'; error: string } {
   const phone = normalizePhone(input.phone);
   if (!phone) {
@@ -1013,6 +1095,8 @@ export function preparePhoneOtp(input: {
   const otpId = `otp_${crypto.randomBytes(8).toString('hex')}`;
   const now = Date.now();
   const role = (input.role || 'Pelajar SMA').trim().slice(0, 40) || 'Pelajar SMA';
+  const passwordHash = hashPassword(password);
+  const otpHash = hashOtp(code);
 
   db.prepare(`DELETE FROM email_otps WHERE email = ? AND purpose = ?`).run(targetKey, purpose);
   db.prepare(`
@@ -1024,11 +1108,21 @@ export function preparePhoneOtp(input: {
     purpose,
     cleanName,
     role,
-    hashPassword(password),
-    hashOtp(code),
+    passwordHash,
+    otpHash,
     new Date(now + OTP_TTL_MS).toISOString(),
     new Date(now).toISOString()
   );
+
+  const otpToken = signOtpEnvelope({
+    purpose: 'phone_signup',
+    target: phone,
+    name: cleanName,
+    role,
+    passwordHash,
+    otpHash,
+    exp: now + OTP_TTL_MS,
+  });
 
   return {
     ok: true,
@@ -1037,6 +1131,7 @@ export function preparePhoneOtp(input: {
     name: cleanName,
     code,
     expiresInSec: Math.round(OTP_TTL_MS / 1000),
+    otpToken,
   };
 }
 
@@ -1044,6 +1139,7 @@ export function verifyPhoneOtp(input: {
   mode: 'signup';
   phone: string;
   code: string;
+  otpToken?: string;
   ip?: string;
   device?: string;
   initialProgress?: Partial<UserProgressData>;
@@ -1072,25 +1168,45 @@ export function verifyPhoneOtp(input: {
       }
     | undefined;
 
-  if (!otpRow) {
-    return { ok: false, error: 'Belum ada permintaan kode verifikasi untuk nomor ini.' };
-  }
-  if (new Date(otpRow.expires_at).getTime() <= Date.now()) {
-    db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
-    return { ok: false, error: 'Kode verifikasi sudah kedaluwarsa. Silakan kirim ulang.' };
-  }
-  if (otpRow.attempts >= OTP_MAX_ATTEMPTS) {
-    db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
-    return { ok: false, error: 'Terlalu banyak percobaan salah. Silakan minta kode verifikasi baru.' };
-  }
-  if (!verifyOtpHash(code, otpRow.otp_hash)) {
-    db.prepare(`UPDATE email_otps SET attempts = attempts + 1 WHERE id = ?`).run(otpRow.id);
-    return { ok: false, error: 'Kode verifikasi tidak sesuai.' };
+  let resolvedName = '';
+  let resolvedRole = 'Pelajar SMA';
+  let resolvedPasswordHash = '';
+
+  if (otpRow) {
+    if (new Date(otpRow.expires_at).getTime() <= Date.now()) {
+      db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
+      return { ok: false, error: 'Kode verifikasi sudah kedaluwarsa. Silakan kirim ulang.' };
+    }
+    if (otpRow.attempts >= OTP_MAX_ATTEMPTS) {
+      db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
+      return { ok: false, error: 'Terlalu banyak percobaan salah. Silakan minta kode verifikasi baru.' };
+    }
+    if (!verifyOtpHash(code, otpRow.otp_hash)) {
+      db.prepare(`UPDATE email_otps SET attempts = attempts + 1 WHERE id = ?`).run(otpRow.id);
+      return { ok: false, error: 'Kode verifikasi tidak sesuai.' };
+    }
+    resolvedName = otpRow.name;
+    resolvedRole = otpRow.role;
+    resolvedPasswordHash = otpRow.password_hash;
+  } else {
+    const env = verifyOtpEnvelope(input.otpToken);
+    if (!env || env.purpose !== 'phone_signup' || env.target !== phone) {
+      return { ok: false, error: 'Belum ada permintaan kode verifikasi untuk nomor ini.' };
+    }
+    if (env.exp <= Date.now()) {
+      return { ok: false, error: 'Kode verifikasi sudah kedaluwarsa. Silakan kirim ulang.' };
+    }
+    if (!verifyOtpHash(code, env.otpHash)) {
+      return { ok: false, error: 'Kode verifikasi tidak sesuai.' };
+    }
+    resolvedName = env.name;
+    resolvedRole = env.role;
+    resolvedPasswordHash = env.passwordHash;
   }
 
   const existing = db.prepare(`SELECT * FROM users WHERE phone = ?`).get(phone) as unknown as UserRow | undefined;
   if (existing) {
-    db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
+    if (otpRow) db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
     return { ok: false, error: 'Nomor telepon tersebut sudah terdaftar. Silakan masuk.' };
   }
 
@@ -1109,11 +1225,11 @@ export function verifyPhoneOtp(input: {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', '{}', 1)
   `).run(
     id,
-    otpRow.name,
+    resolvedName,
     internalEmail,
     phone,
-    otpRow.role,
-    otpRow.password_hash,
+    resolvedRole,
+    resolvedPasswordHash,
     signupIp,
     signupDevice,
     now,
@@ -1124,9 +1240,9 @@ export function verifyPhoneOtp(input: {
 
   recordAuthEvent({
     userId: id,
-    name: otpRow.name,
+    name: resolvedName,
     email: phone,
-    role: otpRow.role,
+    role: resolvedRole,
     provider: 'email',
     eventType: 'signup',
     ip: signupIp,

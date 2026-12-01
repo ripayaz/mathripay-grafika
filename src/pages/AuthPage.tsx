@@ -63,6 +63,7 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
 
   // OTP state
   const [otpCode, setOtpCode] = useState('');
+  const [otpToken, setOtpToken] = useState<string | undefined>(undefined);
   const [sandboxOtp, setSandboxOtp] = useState<string | null>(null);
   const [showPass, setShowPass] = useState(false);
   const [showConfirmPass, setShowConfirmPass] = useState(false);
@@ -79,6 +80,7 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     setMode(defaultMode);
     setStep('form');
     setOtpCode('');
+    setOtpToken(undefined);
     setSandboxOtp(null);
     setError(null);
     setErrorCode(null);
@@ -191,8 +193,13 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
         }
         setStep('verify_email');
         setResendCooldown(45);
+        setOtpToken(res.otpToken);
         setSandboxOtp(res.sandboxOtp || null);
-        setNotice(`Kode verifikasi 6 digit telah dikirim ke ${email.trim().toLowerCase()}.`);
+        setNotice(
+          res.deliveryMode === 'email'
+            ? `Kode OTP 6 digit telah dikirim ke kotak masuk ${email.trim().toLowerCase()}.`
+            : `Kode OTP 6 digit dibuat untuk ${email.trim().toLowerCase()} (mode uji — isi SMTP/Resend di server untuk kirim ke Gmail).`
+        );
       } else {
         const res = await requestPhoneOtp({
           mode: 'signup',
@@ -203,14 +210,21 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
         });
         if (!res.ok) {
           setErrorCode(res.code || null);
-          setError(res.error || 'Gagal mengirim kode verifikasi nomor telepon.');
+          setError(res.error || 'Gagal mengirim kode verifikasi WhatsApp.');
           return;
         }
         setVerifiedPhone(res.phone || phone);
         setStep('verify_phone');
         setResendCooldown(45);
+        setOtpToken(res.otpToken);
         setSandboxOtp(res.sandboxOtp || null);
-        setNotice(`Kode verifikasi 6 digit telah dikirim ke ${res.phone || phone}.`);
+        setNotice(
+          res.deliveryMode === 'whatsapp'
+            ? `Kode OTP 6 digit telah dikirim ke WhatsApp ${res.phone || phone}.`
+            : res.deliveryMode === 'sms'
+              ? `Kode OTP 6 digit telah dikirim via SMS ke ${res.phone || phone}.`
+              : `Kode OTP 6 digit dibuat untuk WhatsApp ${res.phone || phone} (mode uji — isi FONNTE_TOKEN di server untuk kirim WA otomatis).`
+        );
       }
     } finally {
       setSubmitting(false);
@@ -227,6 +241,7 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
         const res = await verifySignupOtp({
           email,
           code: otpCode,
+          otpToken,
           initialProgress: currentProgressSnapshot(),
         });
         if (!res.ok) {
@@ -237,10 +252,11 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
           mode: 'signup',
           phone: verifiedPhone || phone,
           code: otpCode,
+          otpToken,
           initialProgress: currentProgressSnapshot(),
         });
         if (!res.ok) {
-          setError(res.error || 'Kode verifikasi nomor telepon tidak valid.');
+          setError(res.error || 'Kode verifikasi WhatsApp tidak valid.');
         }
       }
     } finally {
@@ -378,7 +394,7 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
           </div>
         )}
 
-        {/* Sandbox delivery simulation box when external SMTP/SMS keys are not yet configured */}
+        {/* Sandbox delivery box when external SMTP/Resend or Fonnte WhatsApp keys are not yet configured */}
         {step !== 'form' && sandboxOtp && (
           <div
             data-testid="auth-sandbox-otp"
@@ -386,7 +402,7 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
           >
             <div className="flex items-center justify-between gap-2">
               <span className="font-bold text-[var(--accent)]">
-                Simulasi Pengiriman Kode ({step === 'verify_email' ? 'Email' : 'SMS/WhatsApp'})
+                Mode Uji OTP ({step === 'verify_email' ? 'Email / Gmail' : 'WhatsApp'})
               </span>
               <button
                 type="button"
@@ -397,7 +413,9 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
               </button>
             </div>
             <p className="text-[var(--muted)] leading-relaxed">
-              Karena gateway SMTP/SMS belum diisi pada <code className="font-mono">.env</code>, kode verifikasi 6 digit Anda ditampilkan di sini untuk pengujian:
+              {step === 'verify_email'
+                ? 'Gateway email (SMTP_USER/SMTP_PASS atau RESEND_API_KEY) belum dipasang di server, sehingga kode 6 digit ditampilkan sementara di layar:'
+                : 'Gateway WhatsApp (FONNTE_TOKEN) belum dipasang di server, sehingga kode 6 digit ditampilkan sementara di layar:'}
             </p>
             <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] py-2 text-center font-mono text-xl font-extrabold tracking-[0.3em] text-[var(--ink)]">
               {sandboxOtp}
@@ -546,7 +564,7 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                 }`}
               >
                 <Mail size={14} />
-                Via Email
+                Via Email (Gmail)
               </button>
               <button
                 type="button"
@@ -561,7 +579,7 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                 }`}
               >
                 <Phone size={14} />
-                Via No. Telepon
+                Via WhatsApp (HP)
               </button>
             </div>
 
@@ -741,10 +759,10 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                 className="min-h-[44px] flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-fg)] transition-opacity hover:opacity-90 disabled:opacity-60"
               >
                 {submitting
-                  ? 'Mengirim Kode Verifikasi...'
+                  ? 'Mengirim Kode OTP...'
                   : signupChannel === 'email'
-                    ? 'Kirim Kode Verifikasi ke Email'
-                    : 'Kirim Kode Verifikasi ke No. Telepon'}
+                    ? 'Kirim Kode OTP ke Email'
+                    : 'Kirim Kode OTP ke WhatsApp'}
                 <ArrowRight size={15} />
               </button>
             </form>

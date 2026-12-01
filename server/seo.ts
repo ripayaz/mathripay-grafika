@@ -630,13 +630,21 @@ export function buildRouteSeo(rawPathname: string, baseUrl: string): RouteSeo {
   };
 
   return {
-    title: 'mathripay.grafika — Simulasi Matematika, Fisika & Teknik',
+    title: 'Simulasi Matematika, Fisika & Teknik — mathripay.grafika',
     description:
-      `Platform simulasi matematika, simulasi fisika, kalkulus 3D, kimia, dan teknik interaktif dengan ${TOPICS.length} laboratorium virtual, plotter grafik & ${QUESTIONS.length} soal SI.`,
+      `Web simulasi matematika, simulasi fisika, kalkulus 3D, kimia & simulasi teknik interaktif. ${TOPICS.length} lab virtual, plotter grafik & ${QUESTIONS.length} soal SI gratis.`,
     robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
-    heading: 'Simulasi Matematika, Fisika & Teknik Interaktif — mathripay.grafika',
-    lead: `Platform simulasi matematika, simulasi fisika, dan rekayasa teknik oleh Ahmad Rifai (Mechanical Engineer)—jelajahi ${TOPICS.length} laboratorium simulasi interaktif, ${TOPICS.length * 2} studi kasus terstruktur, plotter grafik multi-fungsi, kalkulator teknik berstandar SI/ASME/SNI, serta ${QUESTIONS.length} latihan soal dengan pembahasan.`,
-    extraHtml: `<section style="margin-top:1.5rem;">
+    heading: 'Simulasi Matematika, Fisika & Teknik Interaktif',
+    lead: `Web simulasi matematika, simulasi fisika, kalkulus 3D, kimia, dan simulasi teknik oleh Ahmad Rifai (Mechanical Engineer)—jelajahi ${TOPICS.length} laboratorium simulasi interaktif, ${TOPICS.length * 2} studi kasus terstruktur, plotter grafik multi-fungsi, kalkulator teknik berstandar SI/ASME/SNI, serta ${QUESTIONS.length} latihan soal.`,
+    extraHtml: `<section style="margin-top:1.25rem;">
+      <h2 style="font-size:1.15rem;margin-bottom:0.5rem;">Kategori Simulasi Utama</h2>
+      <ul style="line-height:1.6;padding-left:1.25rem;">
+        <li><a href="/materi" style="color:#38bdf8;">Simulasi Matematika &amp; Kalkulus Interaktif</a> — Aljabar, trigonometri, turunan, integral, matriks &amp; persamaan diferensial</li>
+        <li><a href="/materi" style="color:#38bdf8;">Simulasi Fisika Online</a> — Mekanika Newton, gelombang, optik, termodinamika, listrik &amp; fisika modern</li>
+        <li><a href="/materi" style="color:#38bdf8;">Simulasi Rekayasa &amp; Teknik</a> — Mekanika teknik, teknik mesin, teknik sipil, teknik elektro, teknik industri &amp; teknik kimia</li>
+      </ul>
+    </section>
+    <section style="margin-top:1.5rem;">
       <h2 style="font-size:1.15rem;margin-bottom:0.5rem;">Topik Laboratorium Simulasi Matematika, Fisika &amp; Teknik</h2>
       <ul style="line-height:1.6;padding-left:1.25rem;">${featuredTopics}</ul>
     </section>`,

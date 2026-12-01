@@ -361,10 +361,10 @@ export default function Home() {
         <div className="relative grid items-stretch gap-8 lg:grid-cols-[1fr_1.16fr] lg:gap-12">
           <div className="min-w-0 flex flex-col justify-center">
             <div className="studio-kicker">
-              Simulasi Matematika, Fisika &amp; Teknik Interaktif
+              mathripay.grafika · Laboratorium Virtual Interaktif
             </div>
             <h1 className="balance mt-3.5 font-display text-3xl font-extrabold leading-[1.08] text-[var(--ink)] sm:text-5xl lg:text-[3.15rem]">
-              Ubah persamaan kompleks menjadi pemahaman visual yang presisi.
+              Simulasi Matematika, Fisika &amp; Teknik secara visual dan presisi.
             </h1>
             <p className="mt-4 max-w-xl text-sm sm:text-base leading-relaxed text-[var(--muted)] sm:text-[17px]">
               Dirancang untuk mahasiswa, insinyur, dan pengajar—jelajahi {TOPICS.length} laboratorium simulasi interaktif, {TOPICS.length * 2} studi kasus terstruktur, serta 304 latihan soal berbasis standar SI untuk Matematika SMA–Kuliah, Fisika, Kimia, Mekanika, Teknik Mesin, Sipil, Industri, dan Elektro dalam satu ruang kerja.
