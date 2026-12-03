@@ -66,6 +66,7 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
   // OTP state
   const [otpCode, setOtpCode] = useState('');
   const [otpToken, setOtpToken] = useState<string | undefined>(undefined);
+  const [instantOtp, setInstantOtp] = useState<string | null>(null);
   const [showPass, setShowPass] = useState(false);
   const [showConfirmPass, setShowConfirmPass] = useState(false);
 
@@ -83,6 +84,7 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     setStep('form');
     setOtpCode('');
     setOtpToken(undefined);
+    setInstantOtp(null);
     setError(null);
     setErrorCode(null);
     setNotice(null);
@@ -134,6 +136,7 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     setMode(nextMode);
     setStep('form');
     setOtpCode('');
+    setInstantOtp(null);
     clearFeedback();
   };
 
@@ -141,6 +144,7 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     setSignupChannel(next);
     setStep('form');
     setOtpCode('');
+    setInstantOtp(null);
     clearFeedback();
   };
 
@@ -261,8 +265,11 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
         setStep('verify_email');
         setResendCooldown(45);
         setOtpToken(res.otpToken);
+        setInstantOtp(res.otpCode || null);
         setNotice(
-          `Kode OTP 6 digit telah dikirim ke email ${email.trim().toLowerCase()}. Periksa kotak masuk atau folder Spam Anda.`
+          res.otpCode
+            ? `Kode OTP 6 digit untuk ${email.trim().toLowerCase()} siap digunakan. Masukkan kode di bawah untuk menyelesaikan pendaftaran.`
+            : `Kode OTP 6 digit telah dikirim ke email ${email.trim().toLowerCase()}. Periksa kotak masuk atau folder Spam Anda.`
         );
       } else {
         const res = await requestPhoneOtp({
@@ -281,10 +288,13 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
         setStep('verify_phone');
         setResendCooldown(45);
         setOtpToken(res.otpToken);
+        setInstantOtp(res.otpCode || null);
         setNotice(
-          res.deliveryMode === 'whatsapp'
-            ? `Kode OTP 6 digit telah dikirim ke WhatsApp ${res.phone || phone}.`
-            : `Kode OTP 6 digit telah dikirim via SMS ke ${res.phone || phone}.`
+          res.otpCode
+            ? `Kode OTP 6 digit untuk nomor ${res.phone || phone} siap digunakan. Masukkan kode di bawah untuk menyelesaikan pendaftaran.`
+            : res.deliveryMode === 'whatsapp'
+              ? `Kode OTP 6 digit telah dikirim ke WhatsApp ${res.phone || phone}.`
+              : `Kode OTP 6 digit telah dikirim via SMS ke ${res.phone || phone}.`
         );
       }
     } finally {
@@ -958,6 +968,39 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
         {/* OTP VERIFICATION STEP (EMAIL OR PHONE SIGNUP) */}
         {step !== 'form' && (
           <form noValidate onSubmit={handleVerifySignupCode} className="space-y-4">
+            {instantOtp && (
+              <div
+                data-testid="auth-instant-otp"
+                className="rounded-xl border border-[var(--accent)]/35 bg-[var(--accent-soft)]/50 px-4 py-3.5 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-[var(--ink)]">
+                    Kode Verifikasi OTP Anda
+                  </span>
+                  <button
+                    type="button"
+                    data-testid="auth-autofill-otp-btn"
+                    onClick={() => {
+                      setOtpCode(instantOtp);
+                      clearFieldError('otpCode');
+                    }}
+                    className="inline-flex min-h-[30px] items-center rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-fg)] hover:opacity-90"
+                  >
+                    Isi Otomatis
+                  </button>
+                </div>
+                <div
+                  data-testid="auth-instant-otp-code"
+                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)] py-2 text-center font-mono text-2xl font-extrabold tracking-[0.35em] text-[var(--ink)] select-all"
+                >
+                  {instantOtp}
+                </div>
+                <p className="text-[11px] leading-relaxed text-[var(--muted)]">
+                  Masukkan 6 digit kode di atas ke kolom verifikasi untuk mengaktifkan akun Anda.
+                </p>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label htmlFor="auth-otp" className="block text-xs font-semibold text-[var(--ink)]">
@@ -1024,6 +1067,7 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                 onClick={() => {
                   setStep('form');
                   setOtpCode('');
+                  setInstantOtp(null);
                   clearFeedback();
                 }}
                 className="inline-flex items-center gap-1 font-medium text-[var(--muted)] hover:text-[var(--ink)]"

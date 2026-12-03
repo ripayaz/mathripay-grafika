@@ -409,6 +409,19 @@ app.post('/api/auth/signup/request-otp', async (req, res) => {
     return;
   }
 
+  const mailerStatus = getMailerStatus();
+  if (!mailerStatus.configured) {
+    res.json({
+      ok: true,
+      email: prep.email,
+      expiresInSec: prep.expiresInSec,
+      deliveryMode: 'instant',
+      otpCode: prep.code,
+      otpToken: prep.otpToken,
+    });
+    return;
+  }
+
   const sent = await sendOtpEmail({
     to: prep.email,
     name: prep.name,
@@ -433,7 +446,7 @@ app.post('/api/auth/signup/request-otp', async (req, res) => {
   });
 });
 
-app.post('/api/auth/signup/verify-otp', (req, res) => {
+app.post('/api/auth/signup/verify-otp', async (req, res) => {
   const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
   if (isAuthRateLimited(`otp-ver:${clientIp}`, 20, 60_000)) {
     res.status(429).json({ error: 'Terlalu banyak percobaan verifikasi. Coba lagi sebentar.' });
@@ -445,7 +458,7 @@ app.post('/api/auth/signup/verify-otp', (req, res) => {
     return;
   }
   const uaInfo = parseUserAgent(req.headers['user-agent'] || '');
-  const result = verifySignupOtpAndCreateUser({
+  const result = await verifySignupOtpAndCreateUser({
     email,
     code,
     otpToken: typeof otpToken === 'string' ? otpToken : undefined,
@@ -475,6 +488,16 @@ app.post('/api/auth/otp/request-verify', async (req, res) => {
   const prep = prepareEmailVerifyOtp(user.id);
   if (!prep.ok) {
     res.status(400).json({ error: prep.error });
+    return;
+  }
+  if (!getMailerStatus().configured) {
+    res.json({
+      ok: true,
+      email: prep.email,
+      expiresInSec: prep.expiresInSec,
+      deliveryMode: 'instant',
+      otpCode: prep.code,
+    });
     return;
   }
   const sent = await sendOtpEmail({
@@ -518,7 +541,7 @@ app.post('/api/auth/otp/confirm-verify', (req, res) => {
   res.json({ ok: true, user: result.user });
 });
 
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
   const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
   if (isAuthRateLimited(`login:${clientIp}`, 20, 60_000)) {
     res.status(429).json({ error: 'Terlalu banyak percobaan masuk. Coba lagi sebentar.' });
@@ -539,7 +562,7 @@ app.post('/api/auth/login', (req, res) => {
     return;
   }
   const uaInfo = parseUserAgent(req.headers['user-agent'] || '');
-  const result = authenticateByIdentifier(identifier, password, {
+  const result = await authenticateByIdentifier(identifier, password, {
     ip: clientIp,
     device: `${uaInfo.browser} · ${uaInfo.os} (${uaInfo.device})`,
   });
@@ -573,7 +596,7 @@ app.post('/api/auth/login/verify-email-otp', (_req, res) => {
   });
 });
 
-app.post('/api/auth/phone/login', (req, res) => {
+app.post('/api/auth/phone/login', async (req, res) => {
   const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
   if (isAuthRateLimited(`phone-login:${clientIp}`, 20, 60_000)) {
     res.status(429).json({ error: 'Terlalu banyak percobaan masuk. Coba lagi sebentar.' });
@@ -585,7 +608,7 @@ app.post('/api/auth/phone/login', (req, res) => {
     return;
   }
   const uaInfo = parseUserAgent(req.headers['user-agent'] || '');
-  const result = authenticatePhoneUser(phone, password, {
+  const result = await authenticatePhoneUser(phone, password, {
     ip: clientIp,
     device: `${uaInfo.browser} · ${uaInfo.os} (${uaInfo.device})`,
   });
@@ -643,6 +666,19 @@ app.post('/api/auth/phone/request-otp', async (req, res) => {
     return;
   }
 
+  const phoneStatus = getPhoneMailerStatus();
+  if (!phoneStatus.configured) {
+    res.json({
+      ok: true,
+      phone: prep.phone,
+      expiresInSec: prep.expiresInSec,
+      deliveryMode: 'instant',
+      otpCode: prep.code,
+      otpToken: prep.otpToken,
+    });
+    return;
+  }
+
   const sent = await sendPhoneOtp({
     toPhone: prep.phone,
     name: prep.name,
@@ -666,7 +702,7 @@ app.post('/api/auth/phone/request-otp', async (req, res) => {
   });
 });
 
-app.post('/api/auth/phone/verify-otp', (req, res) => {
+app.post('/api/auth/phone/verify-otp', async (req, res) => {
   const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
   if (isAuthRateLimited(`phone-otp-ver:${clientIp}`, 20, 60_000)) {
     res.status(429).json({ error: 'Terlalu banyak percobaan verifikasi. Coba lagi sebentar.' });
@@ -685,7 +721,7 @@ app.post('/api/auth/phone/verify-otp', (req, res) => {
     return;
   }
   const uaInfo = parseUserAgent(req.headers['user-agent'] || '');
-  const result = verifyPhoneOtp({
+  const result = await verifyPhoneOtp({
     mode: 'signup',
     phone,
     code,

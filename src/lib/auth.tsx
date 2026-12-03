@@ -72,7 +72,8 @@ interface AuthContextValue {
     error?: string;
     code?: string;
     expiresInSec?: number;
-    deliveryMode?: 'email';
+    deliveryMode?: 'email' | 'instant';
+    otpCode?: string;
     otpToken?: string;
   }>;
   verifySignupOtp: (input: {
@@ -97,7 +98,8 @@ interface AuthContextValue {
     code?: string;
     phone?: string;
     expiresInSec?: number;
-    deliveryMode?: 'whatsapp' | 'sms';
+    deliveryMode?: 'whatsapp' | 'sms' | 'instant';
+    otpCode?: string;
     otpToken?: string;
   }>;
   verifyPhoneOtp: (input: {
@@ -107,7 +109,13 @@ interface AuthContextValue {
     otpToken?: string;
     initialProgress?: ProgressState;
   }) => Promise<{ ok: boolean; error?: string; user?: AuthUser }>;
-  requestEmailVerifyOtp: () => Promise<{ ok: boolean; error?: string; expiresInSec?: number }>;
+  requestEmailVerifyOtp: () => Promise<{
+    ok: boolean;
+    error?: string;
+    expiresInSec?: number;
+    deliveryMode?: 'email' | 'instant';
+    otpCode?: string;
+  }>;
   confirmEmailVerifyOtp: (code: string) => Promise<{ ok: boolean; error?: string; user?: AuthUser }>;
   logout: () => Promise<void>;
   updateProfile: (patch: { name?: string; role?: string }) => Promise<{ ok: boolean; error?: string }>;
@@ -665,7 +673,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return {
         ok: true,
         expiresInSec: Number(data.expiresInSec) || 600,
-        deliveryMode: 'email' as const,
+        deliveryMode: (data.deliveryMode === 'instant' ? 'instant' : 'email') as 'email' | 'instant',
+        otpCode: typeof data.otpCode === 'string' ? data.otpCode : undefined,
         otpToken: typeof data.otpToken === 'string' ? data.otpToken : undefined,
       };
     } catch {
@@ -759,7 +768,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ok: true,
         phone: String(data.phone || input.phone),
         expiresInSec: Number(data.expiresInSec) || 600,
-        deliveryMode: (data.deliveryMode === 'whatsapp' ? 'whatsapp' : 'sms') as 'whatsapp' | 'sms',
+        deliveryMode: (data.deliveryMode === 'instant'
+          ? 'instant'
+          : data.deliveryMode === 'whatsapp'
+            ? 'whatsapp'
+            : 'sms') as 'whatsapp' | 'sms' | 'instant',
+        otpCode: typeof data.otpCode === 'string' ? data.otpCode : undefined,
         otpToken: typeof data.otpToken === 'string' ? data.otpToken : undefined,
       };
     } catch {
@@ -817,7 +831,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!resp.ok) {
         return { ok: false, error: data.error || 'Gagal mengirim kode OTP.' };
       }
-      return { ok: true, expiresInSec: Number(data.expiresInSec) || 600 };
+      return {
+        ok: true,
+        expiresInSec: Number(data.expiresInSec) || 600,
+        deliveryMode: (data.deliveryMode === 'instant' ? 'instant' : 'email') as 'email' | 'instant',
+        otpCode: typeof data.otpCode === 'string' ? data.otpCode : undefined,
+      };
     } catch {
       return { ok: false, error: 'Tidak dapat terhubung ke server.' };
     }

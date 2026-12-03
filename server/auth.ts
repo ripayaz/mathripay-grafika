@@ -1,6 +1,12 @@
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import { getDb } from './db.ts';
 import { getPasswordValidationError } from '../src/lib/passwordPolicy.ts';
+
+const __authFilename = fileURLToPath(import.meta.url);
+const __authDirname = path.dirname(__authFilename);
 
 export interface UserProgressData {
   xp: number;
@@ -128,6 +134,7 @@ function verifyOtpHash(code: string, stored: string): boolean {
 }
 
 const EPHEMERAL_OTP_SECRET = crypto.randomBytes(32).toString('hex');
+const pendingPlainPasswords = new Map<string, { password: string; exp: number }>();
 
 function getOtpSigningKey(): string {
   const envKey =
@@ -141,12 +148,194 @@ function getOtpSigningKey(): string {
   return EPHEMERAL_OTP_SECRET;
 }
 
+function getCipherKey(): Buffer {
+  return crypto.createHash('sha256').update(getOtpSigningKey()).digest();
+}
+
+function encryptPendingPassword(password: string): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getCipherKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(password, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${encrypted.toString('base64url')}.${tag.toString('base64url')}`;
+}
+
+function decryptPendingPassword(encoded: string | undefined): string {
+  if (!encoded || typeof encoded !== 'string') return '';
+  const parts = encoded.split('.');
+  if (parts.length !== 3) return '';
+  try {
+    const iv = Buffer.from(parts[0], 'base64url');
+    const data = Buffer.from(parts[1], 'base64url');
+    const tag = Buffer.from(parts[2], 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', getCipherKey(), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+function rememberPendingPassword(otpId: string, password: string, exp: number) {
+  const now = Date.now();
+  for (const [k, v] of pendingPlainPasswords.entries()) {
+    if (v.exp <= now) pendingPlainPasswords.delete(k);
+  }
+  pendingPlainPasswords.set(otpId, { password, exp });
+}
+
+function takePendingPassword(otpId?: string, encPw?: string): string {
+  if (otpId) {
+    const entry = pendingPlainPasswords.get(otpId);
+    pendingPlainPasswords.delete(otpId);
+    if (entry && entry.exp > Date.now()) {
+      return entry.password;
+    }
+  }
+  return decryptPendingPassword(encPw);
+}
+
+let cachedFirebaseKey: string | null = null;
+function getFirebaseApiKey(): string {
+  if (cachedFirebaseKey !== null) return cachedFirebaseKey;
+  const candidates = [
+    path.resolve(__authDirname, '..', 'firebase-applet-config.json'),
+    path.resolve(__authDirname, 'firebase-applet-config.json'),
+    path.resolve(process.cwd(), 'firebase-applet-config.json'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fs.existsSync(candidate)) {
+        const cfg = JSON.parse(fs.readFileSync(candidate, 'utf-8')) as { apiKey?: string };
+        if (cfg.apiKey) {
+          cachedFirebaseKey = cfg.apiKey;
+          return cachedFirebaseKey;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+  cachedFirebaseKey = '';
+  return '';
+}
+
+function phoneToFirebaseEmail(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  return `tel.${digits}@phone.mathripay.app`;
+}
+
+function encodeDisplayMeta(name: string, role: string): string {
+  return `${name.slice(0, 60)} | ${role.slice(0, 40)}`;
+}
+
+function decodeDisplayMeta(raw: string | undefined, fallbackName: string): { name: string; role: string } {
+  if (!raw || !raw.trim()) return { name: fallbackName, role: 'Pelajar SMA' };
+  const idx = raw.lastIndexOf(' | ');
+  if (idx === -1) return { name: raw.trim().slice(0, 60), role: 'Pelajar SMA' };
+  const n = raw.slice(0, idx).trim().slice(0, 60) || fallbackName;
+  const r = raw.slice(idx + 3).trim().slice(0, 40) || 'Pelajar SMA';
+  return { name: n, role: r };
+}
+
+async function firebaseSignUpAccount(
+  email: string,
+  password: string,
+  name: string,
+  role: string
+): Promise<{ ok: true; uid: string } | { ok: false; code: 'EMAIL_EXISTS' | 'UNAVAILABLE' }> {
+  const apiKey = getFirebaseApiKey();
+  if (!apiKey || !password) return { ok: false, code: 'UNAVAILABLE' };
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, returnSecureToken: true }),
+      }
+    );
+    const data = (await resp.json().catch(() => ({}))) as {
+      localId?: string;
+      idToken?: string;
+      error?: { message?: string };
+    };
+    if (!resp.ok) {
+      const msg = data.error?.message || '';
+      if (msg.includes('EMAIL_EXISTS')) {
+        return { ok: false, code: 'EMAIL_EXISTS' };
+      }
+      return { ok: false, code: 'UNAVAILABLE' };
+    }
+    if (data.idToken) {
+      await fetch(
+        `https://identitytoolkit.googleapis.com/v1/accounts:update?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            idToken: data.idToken,
+            displayName: encodeDisplayMeta(name, role),
+            returnSecureToken: false,
+          }),
+        }
+      ).catch(() => {});
+    }
+    return data.localId ? { ok: true, uid: data.localId } : { ok: false, code: 'UNAVAILABLE' };
+  } catch {
+    return { ok: false, code: 'UNAVAILABLE' };
+  }
+}
+
+async function firebaseSignInAccount(
+  email: string,
+  password: string
+): Promise<
+  | { ok: true; uid: string; name: string; role: string }
+  | { ok: false; code: 'NOT_FOUND' | 'WRONG_PASSWORD' | 'UNAVAILABLE' }
+> {
+  const apiKey = getFirebaseApiKey();
+  if (!apiKey) return { ok: false, code: 'UNAVAILABLE' };
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, returnSecureToken: true }),
+      }
+    );
+    const data = (await resp.json().catch(() => ({}))) as {
+      localId?: string;
+      displayName?: string;
+      error?: { message?: string };
+    };
+    if (!resp.ok) {
+      const msg = data.error?.message || '';
+      if (msg.includes('EMAIL_NOT_FOUND')) {
+        return { ok: false, code: 'NOT_FOUND' };
+      }
+      if (msg.includes('INVALID_PASSWORD') || msg.includes('INVALID_LOGIN_CREDENTIALS')) {
+        return { ok: false, code: 'WRONG_PASSWORD' };
+      }
+      return { ok: false, code: 'UNAVAILABLE' };
+    }
+    const meta = decodeDisplayMeta(data.displayName, email.split('@')[0] || 'Pengguna');
+    return data.localId
+      ? { ok: true, uid: data.localId, name: meta.name, role: meta.role }
+      : { ok: false, code: 'UNAVAILABLE' };
+  } catch {
+    return { ok: false, code: 'UNAVAILABLE' };
+  }
+}
+
 interface SignedOtpEnvelope {
   purpose: 'signup' | 'phone_signup';
   target: string;
   name: string;
   role: string;
   passwordHash: string;
+  encPw?: string;
   otpHash: string;
   exp: number;
 }
@@ -240,7 +429,10 @@ function rowToPublicUser(row: UserRow): PublicUser {
     // ignore
   }
 
-  const displayEmail = row.email.endsWith('@phone.mathripay.local') ? '' : row.email;
+  const displayEmail =
+    row.email.endsWith('@phone.mathripay.local') || row.email.endsWith('@phone.mathripay.app')
+      ? ''
+      : row.email;
 
   return {
     id: row.id,
@@ -279,16 +471,70 @@ export function normalizePhone(raw: string): string {
   return normalized;
 }
 
+interface SignedSessionPayload {
+  sid: string;
+  uid: string;
+  name: string;
+  email: string;
+  phone?: string;
+  role: string;
+  createdAt: string;
+  exp: number;
+}
+
+function signSessionToken(payload: SignedSessionPayload): string {
+  const body = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', getOtpSigningKey()).update(`sess:${body}`).digest('base64url');
+  return `msid.${body}.${sig}`;
+}
+
+function verifySessionToken(token: string): SignedSessionPayload | null {
+  if (!token || !token.startsWith('msid.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [, body, sig] = parts;
+  if (!body || !sig) return null;
+  const expectedSig = crypto.createHmac('sha256', getOtpSigningKey()).update(`sess:${body}`).digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expectedBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as SignedSessionPayload;
+    if (!parsed || !parsed.uid || !parsed.exp || parsed.exp <= Date.now()) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 function createSession(userId: string): string {
   const db = getDb();
   const now = Date.now();
-  const token = crypto.randomBytes(32).toString('hex');
+  const row = db.prepare(`SELECT id, name, email, phone, role, created_at FROM users WHERE id = ?`).get(userId) as
+    | { id: string; name: string; email: string; phone?: string; role: string; created_at: string }
+    | undefined;
+  const exp = now + SESSION_TTL_MS;
+  const token = row
+    ? signSessionToken({
+        sid: crypto.randomBytes(12).toString('hex'),
+        uid: row.id,
+        name: row.name,
+        email: row.email,
+        phone: row.phone || undefined,
+        role: row.role,
+        createdAt: row.created_at,
+        exp,
+      })
+    : crypto.randomBytes(32).toString('hex');
+
   db.prepare(`DELETE FROM sessions WHERE expires_at <= ?`).run(new Date(now).toISOString());
   db.prepare(`INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)`).run(
     token,
     userId,
     new Date(now).toISOString(),
-    new Date(now + SESSION_TTL_MS).toISOString()
+    new Date(exp).toISOString()
   );
   return token;
 }
@@ -460,7 +706,10 @@ export function prepareSignupOtp(input: {
   const nowIso = new Date(now).toISOString();
   const expiresIso = new Date(now + OTP_TTL_MS).toISOString();
   const passwordHash = hashPassword(password);
+  const encPw = encryptPendingPassword(password);
   const otpHash = hashOtp(code);
+
+  rememberPendingPassword(otpId, password, now + OTP_TTL_MS);
 
   db.prepare(`DELETE FROM email_otps WHERE email = ? AND purpose = 'signup'`).run(email);
   db.prepare(`
@@ -474,6 +723,7 @@ export function prepareSignupOtp(input: {
     name,
     role,
     passwordHash,
+    encPw,
     otpHash,
     exp: now + OTP_TTL_MS,
   });
@@ -495,14 +745,14 @@ export function cancelPendingOtp(otpId: string): void {
   db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpId);
 }
 
-export function verifySignupOtpAndCreateUser(input: {
+export async function verifySignupOtpAndCreateUser(input: {
   email: string;
   code: string;
   otpToken?: string;
   signupIp?: string;
   signupDevice?: string;
   initialProgress?: Partial<UserProgressData>;
-}): { ok: true; user: PublicUser; token: string } | { ok: false; error: string } {
+}): Promise<{ ok: true; user: PublicUser; token: string } | { ok: false; error: string }> {
   const email = input.email.trim().toLowerCase().slice(0, 120);
   const code = input.code.replace(/\s+/g, '').trim();
 
@@ -526,6 +776,7 @@ export function verifySignupOtpAndCreateUser(input: {
       }
     | undefined;
 
+  const env = verifyOtpEnvelope(input.otpToken);
   let resolvedName = '';
   let resolvedRole = 'Pelajar SMA';
   let resolvedPasswordHash = '';
@@ -547,7 +798,6 @@ export function verifySignupOtpAndCreateUser(input: {
     resolvedRole = otpRow.role;
     resolvedPasswordHash = otpRow.password_hash;
   } else {
-    const env = verifyOtpEnvelope(input.otpToken);
     if (!env || env.purpose !== 'signup' || env.target !== email) {
       return { ok: false, error: 'Belum ada permintaan kode OTP. Silakan kirim kode OTP terlebih dahulu.' };
     }
@@ -562,14 +812,26 @@ export function verifySignupOtpAndCreateUser(input: {
     resolvedPasswordHash = env.passwordHash;
   }
 
+  const plainPassword = takePendingPassword(otpRow?.id, env?.encPw);
   const existing = db.prepare(`SELECT id FROM users WHERE email = ?`).get(email) as { id: string } | undefined;
   if (existing) {
     if (otpRow) db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
     return { ok: false, error: 'Email tersebut sudah terdaftar. Silakan langsung masuk.' };
   }
 
+  let id = `u_${crypto.randomBytes(8).toString('hex')}`;
+  if (plainPassword) {
+    const fbRes = await firebaseSignUpAccount(email, plainPassword, resolvedName, resolvedRole);
+    if (!fbRes.ok && fbRes.code === 'EMAIL_EXISTS') {
+      if (otpRow) db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
+      return { ok: false, error: 'Email tersebut sudah terdaftar. Silakan langsung masuk.' };
+    }
+    if (fbRes.ok) {
+      id = fbRes.uid;
+    }
+  }
+
   const now = new Date().toISOString();
-  const id = `u_${crypto.randomBytes(8).toString('hex')}`;
   const progress = sanitizeProgress(input.initialProgress);
   const signupIp = (input.signupIp || '').slice(0, 64);
   const signupDevice = (input.signupDevice || '').slice(0, 80);
@@ -684,17 +946,18 @@ export function verifyEmailOtpForUser(
   return { ok: true, user: rowToPublicUser(updated) };
 }
 
-export function authenticateUser(
+export async function authenticateUser(
   emailInput: string,
   password: string,
   meta?: { ip?: string; device?: string }
-):
+): Promise<
   | { ok: true; user: PublicUser; token: string }
   | {
       ok: false;
       code: 'INVALID_INPUT' | 'USE_GOOGLE' | 'EMAIL_NOT_REGISTERED' | 'NOT_VERIFIED' | 'WRONG_PASSWORD';
       error: string;
-    } {
+    }
+> {
   const email = emailInput.trim().toLowerCase();
   if (!email || !password) {
     return { ok: false, code: 'INVALID_INPUT', error: 'Email dan kata sandi wajib diisi.' };
@@ -708,27 +971,72 @@ export function authenticateUser(
   }
 
   const db = getDb();
-  const row = db.prepare(`SELECT * FROM users WHERE email = ?`).get(email) as unknown as UserRow | undefined;
-  if (!row) {
-    return {
-      ok: false,
-      code: 'EMAIL_NOT_REGISTERED',
-      error: 'Email tersebut belum terdaftar. Silakan daftar terlebih dahulu.',
-    };
-  }
-  if (!row.email_verified) {
-    return {
-      ok: false,
-      code: 'NOT_VERIFIED',
-      error: 'Akun Anda belum terverifikasi. Silakan daftar ulang atau selesaikan verifikasi kode OTP.',
-    };
-  }
-  if (!verifyPassword(password, row.password_hash)) {
-    return {
-      ok: false,
-      code: 'WRONG_PASSWORD',
-      error: 'Kata sandi salah. Silakan periksa kembali.',
-    };
+  let row = db.prepare(`SELECT * FROM users WHERE email = ?`).get(email) as unknown as UserRow | undefined;
+
+  if (row && row.password_hash) {
+    if (!row.email_verified) {
+      return {
+        ok: false,
+        code: 'NOT_VERIFIED',
+        error: 'Akun Anda belum terverifikasi. Silakan daftar ulang atau selesaikan verifikasi kode OTP.',
+      };
+    }
+    if (!verifyPassword(password, row.password_hash)) {
+      return {
+        ok: false,
+        code: 'WRONG_PASSWORD',
+        error: 'Kata sandi salah. Silakan periksa kembali.',
+      };
+    }
+  } else {
+    const fbRes = await firebaseSignInAccount(email, password);
+    if (!fbRes.ok) {
+      if (fbRes.code === 'WRONG_PASSWORD') {
+        return {
+          ok: false,
+          code: 'WRONG_PASSWORD',
+          error: 'Kata sandi salah. Silakan periksa kembali.',
+        };
+      }
+      return {
+        ok: false,
+        code: 'EMAIL_NOT_REGISTERED',
+        error: 'Email tersebut belum terdaftar. Silakan daftar terlebih dahulu.',
+      };
+    }
+    const nowIso = new Date().toISOString();
+    const nextHash = hashPassword(password);
+    if (row) {
+      db.prepare(`UPDATE users SET password_hash = ?, last_login_at = ?, email_verified = 1 WHERE id = ?`).run(
+        nextHash,
+        nowIso,
+        row.id
+      );
+      row = db.prepare(`SELECT * FROM users WHERE id = ?`).get(row.id) as unknown as UserRow;
+    } else {
+      db.prepare(`
+        INSERT INTO users (
+          id, name, email, role, password_hash, signup_ip, signup_device,
+          created_at, last_login_at, progress_json, bookmarks_json, saved_plots_json, notes_json, email_verified
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', '{}', 1)
+        ON CONFLICT(id) DO UPDATE SET
+          password_hash = excluded.password_hash,
+          last_login_at = excluded.last_login_at,
+          email_verified = 1
+      `).run(
+        fbRes.uid,
+        fbRes.name,
+        email,
+        fbRes.role,
+        nextHash,
+        (meta?.ip || '').slice(0, 64),
+        (meta?.device || '').slice(0, 80),
+        nowIso,
+        nowIso,
+        JSON.stringify(DEFAULT_PROGRESS)
+      );
+      row = db.prepare(`SELECT * FROM users WHERE id = ?`).get(fbRes.uid) as unknown as UserRow;
+    }
   }
 
   const now = new Date().toISOString();
@@ -750,11 +1058,11 @@ export function authenticateUser(
   return { ok: true, user: rowToPublicUser(row), token };
 }
 
-export function authenticateByIdentifier(
+export async function authenticateByIdentifier(
   identifierInput: string,
   password: string,
   meta?: { ip?: string; device?: string }
-):
+): Promise<
   | { ok: true; user: PublicUser; token: string }
   | {
       ok: false;
@@ -766,13 +1074,14 @@ export function authenticateByIdentifier(
         | 'NOT_VERIFIED'
         | 'WRONG_PASSWORD';
       error: string;
-    } {
+    }
+> {
   const raw = identifierInput.trim();
   if (!raw || !password) {
     return { ok: false, code: 'INVALID_INPUT', error: 'Email atau nomor telepon dan kata sandi wajib diisi.' };
   }
   if (raw.includes('@')) {
-    return authenticateUser(raw, password, meta);
+    return await authenticateUser(raw, password, meta);
   }
   const normalized = normalizePhone(raw);
   if (!normalized) {
@@ -782,7 +1091,7 @@ export function authenticateByIdentifier(
       error: 'Masukkan alamat email yang valid atau nomor telepon (08... / +628...).',
     };
   }
-  return authenticatePhoneUser(normalized, password, meta);
+  return await authenticatePhoneUser(normalized, password, meta);
 }
 
 export function prepareEmailLoginOtp(emailInput: string):
@@ -984,44 +1293,92 @@ export function signupWithPhonePassword(input: {
   return { ok: true, user: rowToPublicUser(createdRow), token };
 }
 
-export function authenticatePhoneUser(
+export async function authenticatePhoneUser(
   phoneInput: string,
   password: string,
   meta?: { ip?: string; device?: string }
-):
+): Promise<
   | { ok: true; user: PublicUser; token: string }
   | {
       ok: false;
       code: 'INVALID_INPUT' | 'PHONE_NOT_REGISTERED' | 'NOT_VERIFIED' | 'WRONG_PASSWORD';
       error: string;
-    } {
+    }
+> {
   const phone = normalizePhone(phoneInput);
   if (!phone || !password) {
     return { ok: false, code: 'INVALID_INPUT', error: 'Nomor telepon (08.../ +62...) dan kata sandi wajib diisi.' };
   }
 
   const db = getDb();
-  const row = db.prepare(`SELECT * FROM users WHERE phone = ?`).get(phone) as unknown as UserRow | undefined;
-  if (!row) {
-    return {
-      ok: false,
-      code: 'PHONE_NOT_REGISTERED',
-      error: 'Nomor telepon tersebut belum terdaftar. Silakan daftar terlebih dahulu.',
-    };
-  }
-  if (!row.email_verified) {
-    return {
-      ok: false,
-      code: 'NOT_VERIFIED',
-      error: 'Akun nomor telepon ini belum terverifikasi. Silakan selesaikan verifikasi OTP saat mendaftar.',
-    };
-  }
-  if (!verifyPassword(password, row.password_hash)) {
-    return {
-      ok: false,
-      code: 'WRONG_PASSWORD',
-      error: 'Kata sandi salah. Silakan periksa kembali.',
-    };
+  let row = db.prepare(`SELECT * FROM users WHERE phone = ?`).get(phone) as unknown as UserRow | undefined;
+
+  if (row && row.password_hash) {
+    if (!row.email_verified) {
+      return {
+        ok: false,
+        code: 'NOT_VERIFIED',
+        error: 'Akun nomor telepon ini belum terverifikasi. Silakan selesaikan verifikasi OTP saat mendaftar.',
+      };
+    }
+    if (!verifyPassword(password, row.password_hash)) {
+      return {
+        ok: false,
+        code: 'WRONG_PASSWORD',
+        error: 'Kata sandi salah. Silakan periksa kembali.',
+      };
+    }
+  } else {
+    const fbEmail = phoneToFirebaseEmail(phone);
+    const fbRes = await firebaseSignInAccount(fbEmail, password);
+    if (!fbRes.ok) {
+      if (fbRes.code === 'WRONG_PASSWORD') {
+        return {
+          ok: false,
+          code: 'WRONG_PASSWORD',
+          error: 'Kata sandi salah. Silakan periksa kembali.',
+        };
+      }
+      return {
+        ok: false,
+        code: 'PHONE_NOT_REGISTERED',
+        error: 'Nomor telepon tersebut belum terdaftar. Silakan daftar terlebih dahulu.',
+      };
+    }
+    const nowIso = new Date().toISOString();
+    const nextHash = hashPassword(password);
+    if (row) {
+      db.prepare(`UPDATE users SET password_hash = ?, last_login_at = ?, email_verified = 1 WHERE id = ?`).run(
+        nextHash,
+        nowIso,
+        row.id
+      );
+      row = db.prepare(`SELECT * FROM users WHERE id = ?`).get(row.id) as unknown as UserRow;
+    } else {
+      db.prepare(`
+        INSERT INTO users (
+          id, name, email, phone, role, password_hash, signup_ip, signup_device,
+          created_at, last_login_at, progress_json, bookmarks_json, saved_plots_json, notes_json, email_verified
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', '{}', 1)
+        ON CONFLICT(id) DO UPDATE SET
+          password_hash = excluded.password_hash,
+          last_login_at = excluded.last_login_at,
+          email_verified = 1
+      `).run(
+        fbRes.uid,
+        fbRes.name,
+        fbEmail,
+        phone,
+        fbRes.role,
+        nextHash,
+        (meta?.ip || '').slice(0, 64),
+        (meta?.device || '').slice(0, 80),
+        nowIso,
+        nowIso,
+        JSON.stringify(DEFAULT_PROGRESS)
+      );
+      row = db.prepare(`SELECT * FROM users WHERE id = ?`).get(fbRes.uid) as unknown as UserRow;
+    }
   }
 
   const now = new Date().toISOString();
@@ -1101,7 +1458,10 @@ export function preparePhoneOtp(input: {
   const now = Date.now();
   const role = (input.role || 'Pelajar SMA').trim().slice(0, 40) || 'Pelajar SMA';
   const passwordHash = hashPassword(password);
+  const encPw = encryptPendingPassword(password);
   const otpHash = hashOtp(code);
+
+  rememberPendingPassword(otpId, password, now + OTP_TTL_MS);
 
   db.prepare(`DELETE FROM email_otps WHERE email = ? AND purpose = ?`).run(targetKey, purpose);
   db.prepare(`
@@ -1125,6 +1485,7 @@ export function preparePhoneOtp(input: {
     name: cleanName,
     role,
     passwordHash,
+    encPw,
     otpHash,
     exp: now + OTP_TTL_MS,
   });
@@ -1140,7 +1501,7 @@ export function preparePhoneOtp(input: {
   };
 }
 
-export function verifyPhoneOtp(input: {
+export async function verifyPhoneOtp(input: {
   mode: 'signup';
   phone: string;
   code: string;
@@ -1148,7 +1509,7 @@ export function verifyPhoneOtp(input: {
   ip?: string;
   device?: string;
   initialProgress?: Partial<UserProgressData>;
-}): { ok: true; user: PublicUser; token: string } | { ok: false; error: string } {
+}): Promise<{ ok: true; user: PublicUser; token: string } | { ok: false; error: string }> {
   const phone = normalizePhone(input.phone);
   const code = input.code.replace(/\s+/g, '').trim();
   if (!phone || !/^\d{6}$/.test(code)) {
@@ -1173,6 +1534,7 @@ export function verifyPhoneOtp(input: {
       }
     | undefined;
 
+  const env = verifyOtpEnvelope(input.otpToken);
   let resolvedName = '';
   let resolvedRole = 'Pelajar SMA';
   let resolvedPasswordHash = '';
@@ -1194,7 +1556,6 @@ export function verifyPhoneOtp(input: {
     resolvedRole = otpRow.role;
     resolvedPasswordHash = otpRow.password_hash;
   } else {
-    const env = verifyOtpEnvelope(input.otpToken);
     if (!env || env.purpose !== 'phone_signup' || env.target !== phone) {
       return { ok: false, error: 'Belum ada permintaan kode verifikasi untuk nomor ini.' };
     }
@@ -1209,16 +1570,27 @@ export function verifyPhoneOtp(input: {
     resolvedPasswordHash = env.passwordHash;
   }
 
+  const plainPassword = takePendingPassword(otpRow?.id, env?.encPw);
   const existing = db.prepare(`SELECT * FROM users WHERE phone = ?`).get(phone) as unknown as UserRow | undefined;
   if (existing) {
     if (otpRow) db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
     return { ok: false, error: 'Nomor telepon tersebut sudah terdaftar. Silakan masuk.' };
   }
 
+  let id = `u_${crypto.randomBytes(8).toString('hex')}`;
+  const fbEmail = phoneToFirebaseEmail(phone);
+  if (plainPassword) {
+    const fbRes = await firebaseSignUpAccount(fbEmail, plainPassword, resolvedName, resolvedRole);
+    if (!fbRes.ok && fbRes.code === 'EMAIL_EXISTS') {
+      if (otpRow) db.prepare(`DELETE FROM email_otps WHERE id = ?`).run(otpRow.id);
+      return { ok: false, error: 'Nomor telepon tersebut sudah terdaftar. Silakan masuk.' };
+    }
+    if (fbRes.ok) {
+      id = fbRes.uid;
+    }
+  }
+
   const now = new Date().toISOString();
-  const id = `u_${crypto.randomBytes(8).toString('hex')}`;
-  const digits = phone.replace(/\D/g, '');
-  const internalEmail = `tel.${digits}@phone.mathripay.local`;
   const progress = sanitizeProgress(input.initialProgress);
   const signupIp = (input.ip || '').slice(0, 64);
   const signupDevice = (input.device || '').slice(0, 80);
@@ -1231,7 +1603,7 @@ export function verifyPhoneOtp(input: {
   `).run(
     id,
     resolvedName,
-    internalEmail,
+    fbEmail,
     phone,
     resolvedRole,
     resolvedPasswordHash,
@@ -1271,7 +1643,40 @@ export function getSessionUser(token: string): PublicUser | null {
       WHERE s.token = ? AND s.expires_at > ?
     `)
     .get(token, nowIso) as unknown as UserRow | undefined;
-  return row ? rowToPublicUser(row) : null;
+  if (row) return rowToPublicUser(row);
+
+  const payload = verifySessionToken(token);
+  if (!payload) return null;
+
+  const existingUser = db.prepare(`SELECT id FROM users WHERE id = ?`).get(payload.uid) as { id: string } | undefined;
+  if (existingUser) {
+    // User explicitly logged out on this container (sessions row was deleted)
+    return null;
+  }
+
+  // Serverless cold-start container recovery from signed session token
+  db.prepare(`
+    INSERT OR IGNORE INTO users (
+      id, name, email, phone, role, password_hash, signup_ip, signup_device,
+      created_at, last_login_at, progress_json, bookmarks_json, saved_plots_json, notes_json, email_verified
+    ) VALUES (?, ?, ?, ?, ?, '', '', '', ?, ?, ?, '[]', '[]', '{}', 1)
+  `).run(
+    payload.uid,
+    payload.name,
+    payload.email,
+    payload.phone || '',
+    payload.role,
+    payload.createdAt,
+    nowIso,
+    JSON.stringify(DEFAULT_PROGRESS)
+  );
+  db.prepare(`
+    INSERT OR IGNORE INTO sessions (token, user_id, created_at, expires_at)
+    VALUES (?, ?, ?, ?)
+  `).run(token, payload.uid, nowIso, new Date(payload.exp).toISOString());
+
+  const restored = db.prepare(`SELECT * FROM users WHERE id = ?`).get(payload.uid) as unknown as UserRow | undefined;
+  return restored ? rowToPublicUser(restored) : null;
 }
 
 export function revokeSession(token: string): void {
