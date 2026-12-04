@@ -610,7 +610,7 @@ export interface AuthEventRecord {
   name: string;
   email: string;
   role: string;
-  provider: 'email' | 'google';
+  provider: 'email' | 'google' | 'phone';
   eventType: 'signup' | 'login';
   ip: string;
   device: string;
@@ -622,7 +622,7 @@ export function recordAuthEvent(input: {
   name: string;
   email: string;
   role?: string;
-  provider: 'email' | 'google';
+  provider: 'email' | 'google' | 'phone';
   eventType: 'signup' | 'login';
   ip?: string;
   device?: string;
@@ -633,7 +633,8 @@ export function recordAuthEvent(input: {
   const name = input.name.trim().slice(0, 60) || 'Pengguna';
   const email = input.email.trim().toLowerCase().slice(0, 120);
   const role = (input.role || 'Pelajar SMA').trim().slice(0, 40) || 'Pelajar SMA';
-  const provider = input.provider === 'google' ? 'google' : 'email';
+  const provider =
+    input.provider === 'google' ? 'google' : input.provider === 'phone' ? 'phone' : 'email';
   const eventType = input.eventType === 'signup' ? 'signup' : 'login';
   const ip = (input.ip || '').slice(0, 64);
   const device = (input.device || '').slice(0, 80);
@@ -1611,7 +1612,7 @@ export function signupWithPhonePassword(input: {
     name,
     email: phone,
     role,
-    provider: 'email',
+    provider: 'phone',
     eventType: 'signup',
     ip: signupIp,
     device: signupDevice,
@@ -1719,7 +1720,7 @@ export async function authenticatePhoneUser(
     name: row.name,
     email: phone,
     role: row.role,
-    provider: 'email',
+    provider: 'phone',
     eventType: 'login',
     ip: meta?.ip || row.signup_ip || '',
     device: meta?.device || row.signup_device || '',
@@ -1949,7 +1950,7 @@ export async function verifyPhoneOtp(input: {
     name: resolvedName,
     email: phone,
     role: resolvedRole,
-    provider: 'email',
+    provider: 'phone',
     eventType: 'signup',
     ip: signupIp,
     device: signupDevice,
@@ -2189,7 +2190,7 @@ export function listAuthEvents(limit = 150): AuthEventRecord[] {
     name: r.name,
     email: r.email,
     role: r.role,
-    provider: r.provider === 'google' ? 'google' : 'email',
+    provider: r.provider === 'google' ? 'google' : r.provider === 'phone' ? 'phone' : 'email',
     eventType: r.event_type === 'signup' ? 'signup' : 'login',
     ip: r.ip,
     device: r.device,

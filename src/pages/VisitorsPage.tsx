@@ -107,11 +107,12 @@ interface AuthEventRecord {
   name: string;
   email: string;
   role: string;
-  provider: 'email' | 'google';
+  provider: 'email' | 'google' | 'phone';
   eventType: 'signup' | 'login';
   ip: string;
   device: string;
   createdAt: string;
+  syncedCloud?: boolean;
 }
 
 interface AuthEventsSummary {
@@ -227,6 +228,25 @@ function formatShortDate(isoDate: string): string {
   return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
 }
 
+const ALLOWED_FIRESTORE_ROLES = new Set<string>(ROLE_OPTIONS);
+
+function sanitizeFirestoreId(raw: string): string {
+  const clean = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  return clean || `id_${Date.now().toString(36)}`;
+}
+
+function clampFirestoreRole(role?: string): string {
+  if (role && ALLOWED_FIRESTORE_ROLES.has(role)) return role;
+  return 'Pelajar SMA';
+}
+
+function anonymizeShortName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'Pelajar';
+  if (parts.length === 1) return parts[0].slice(0, 40);
+  return `${parts[0]} ${parts[1].slice(0, 1).toUpperCase()}.`.slice(0, 40);
+}
+
 function isOnline(iso: string): boolean {
   return Date.now() - new Date(iso).getTime() <= 3 * 60 * 1000;
 }
@@ -259,10 +279,15 @@ export default function VisitorsPage() {
     name: string;
   } | null>(null);
 
-  // Cloud Firestore Users State (Owner Google Sign-In)
+  // Cloud Firestore Users & Auth Events State (Owner Google Sign-In)
   const [cloudUsers, setCloudUsers] = useState<CloudUserRecord[]>([]);
+  const [cloudAuthEvents, setCloudAuthEvents] = useState<AuthEventRecord[]>([]);
   const [cloudLoading, setCloudLoading] = useState(false);
   const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [lastCloudSyncAt, setLastCloudSyncAt] = useState<string | null>(null);
+  const syncedUserIdsRef = React.useRef<Set<string>>(new Set());
+  const syncedEventIdsRef = React.useRef<Set<string>>(new Set());
 
   // Visitor Logs State
   const [summary, setSummary] = useState<VisitsSummary | null>(null);
@@ -367,14 +392,19 @@ export default function VisitorsPage() {
   const loadCloudUsers = useCallback(async () => {
     if (!isOwnerFirebase) {
       setCloudUsers([]);
+      setCloudAuthEvents([]);
       return;
     }
     setCloudLoading(true);
     setCloudError(null);
     try {
       let snap;
+      let eventsSnap;
       try {
-        snap = await getDocs(collection(db, 'users'));
+        [snap, eventsSnap] = await Promise.all([
+          getDocs(collection(db, 'users')),
+          getDocs(collection(db, 'auth_events')).catch(() => null),
+        ]);
       } catch (err) {
         handleFirestoreError(err, OperationType.LIST, 'users');
       }
@@ -409,6 +439,38 @@ export default function VisitorsPage() {
       );
       rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
       setCloudUsers(rows);
+
+      if (eventsSnap) {
+        const evtRows: AuthEventRecord[] = eventsSnap.docs.map((d) => {
+          const data = d.data();
+          const createdIso =
+            typeof data.occurredAt === 'string' && data.occurredAt
+              ? data.occurredAt
+              : data.createdAt?.toDate
+                ? data.createdAt.toDate().toISOString()
+                : new Date().toISOString();
+          return {
+            id: d.id,
+            userId: String(data.uid || ''),
+            name: String(data.name || 'Pengguna'),
+            email: String(data.contact || '—'),
+            role: String(data.role || 'Pelajar SMA'),
+            provider:
+              data.provider === 'google'
+                ? 'google'
+                : data.provider === 'phone'
+                  ? 'phone'
+                  : 'email',
+            eventType: data.eventType === 'signup' ? 'signup' : 'login',
+            ip: '',
+            device: String(data.device || 'Web Browser'),
+            createdAt: createdIso,
+            syncedCloud: true,
+          };
+        });
+        evtRows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        setCloudAuthEvents(evtRows);
+      }
     } catch (err) {
       setCloudError(err instanceof Error ? err.message : 'Gagal memuat Cloud Firestore.');
     } finally {
@@ -503,6 +565,248 @@ export default function VisitorsPage() {
   useEffect(() => {
     void loadCloudUsers();
   }, [loadCloudUsers, user]);
+
+  // Automatically mirror server SQLite users (Email OTP / Phone WhatsApp) & auth_events into Cloud Firestore
+  useEffect(() => {
+    if (!isOwnerFirebase || usersLoading || cloudLoading || cloudSyncing) return;
+
+    const existingCloudUids = new Set(cloudUsers.map((c) => c.uid));
+    const missingUsers = serverUsers.filter((u) => {
+      const uid = sanitizeFirestoreId(u.id);
+      return !existingCloudUids.has(uid) && !syncedUserIdsRef.current.has(uid);
+    });
+
+    const existingCloudEventIds = new Set(cloudAuthEvents.map((e) => e.id));
+    const missingEvents = authEvents.filter((ev) => {
+      const eid = sanitizeFirestoreId(ev.id);
+      return !existingCloudEventIds.has(eid) && !syncedEventIdsRef.current.has(eid);
+    });
+
+    if (missingUsers.length === 0 && missingEvents.length === 0) return;
+
+    let cancelled = false;
+    (async () => {
+      setCloudSyncing(true);
+      let didWrite = false;
+      try {
+        const headers = await getOwnerHeaders();
+        for (const u of missingUsers.slice(0, 15)) {
+          if (cancelled) break;
+          const uid = sanitizeFirestoreId(u.id);
+          syncedUserIdsRef.current.add(uid);
+          try {
+            let fullProgress: {
+              xp: number;
+              streak: { count: number; lastDay: string | null };
+              visited: Record<string, boolean>;
+              topics: Record<string, { answered: number; right: number }>;
+              sessionsCompleted: number;
+            } = {
+              xp: Math.min(1000000, Math.max(0, Math.round(Number(u.xp) || 0))),
+              streak: { count: 0, lastDay: null },
+              visited: {},
+              topics: {},
+              sessionsCompleted: Math.min(100000, Math.max(0, Math.round(Number(u.sessionsCompleted) || 0))),
+            };
+            let fullBookmarks: string[] = [];
+            let fullPlots: { id: string; title: string; exprs: string[]; createdAt: string }[] = [];
+            let fullNotes: Record<string, string> = {};
+
+            const detailResp = await fetch(`/api/admin/users/${encodeURIComponent(u.id)}`, { headers }).catch(
+              () => null
+            );
+            if (detailResp?.ok) {
+              const dJson = await detailResp.json().catch(() => null);
+              const full = dJson?.user;
+              if (full) {
+                const rawProg = full.progress || {};
+                const visited: Record<string, boolean> = {};
+                if (rawProg.visited && typeof rawProg.visited === 'object') {
+                  for (const [k, v] of Object.entries(rawProg.visited).slice(0, 100)) {
+                    if (v) visited[String(k).slice(0, 40)] = true;
+                  }
+                }
+                const topics: Record<string, { answered: number; right: number }> = {};
+                if (rawProg.topics && typeof rawProg.topics === 'object') {
+                  for (const [k, v] of Object.entries(rawProg.topics).slice(0, 100)) {
+                    if (v && typeof v === 'object') {
+                      const tv = v as { answered?: number; right?: number };
+                      topics[String(k).slice(0, 40)] = {
+                        answered: Math.max(0, Number(tv.answered) || 0),
+                        right: Math.max(0, Number(tv.right) || 0),
+                      };
+                    }
+                  }
+                }
+                fullProgress = {
+                  xp: Math.min(1000000, Math.max(0, Math.round(Number(rawProg.xp) || 0))),
+                  streak: {
+                    count: Math.min(36500, Math.max(0, Math.round(Number(rawProg.streak?.count) || 0))),
+                    lastDay:
+                      typeof rawProg.streak?.lastDay === 'string'
+                        ? rawProg.streak.lastDay.slice(0, 20)
+                        : null,
+                  },
+                  visited,
+                  topics,
+                  sessionsCompleted: Math.min(
+                    100000,
+                    Math.max(0, Math.round(Number(rawProg.sessionsCompleted) || 0))
+                  ),
+                };
+                if (Array.isArray(full.bookmarks)) {
+                  fullBookmarks = full.bookmarks
+                    .filter((b: unknown): b is string => typeof b === 'string' && b.trim().length > 0)
+                    .slice(0, 120)
+                    .map((b: string) => b.slice(0, 80));
+                }
+                if (Array.isArray(full.savedPlots)) {
+                  fullPlots = full.savedPlots
+                    .filter((p: unknown): p is Record<string, unknown> => Boolean(p && typeof p === 'object'))
+                    .slice(0, 30)
+                    .map((p: Record<string, unknown>) => ({
+                      id: String(p.id || `plot_${Date.now()}`).slice(0, 40),
+                      title: String(p.title || 'Grafik Matematika').trim().slice(0, 60) || 'Grafik Matematika',
+                      exprs: Array.isArray(p.exprs)
+                        ? p.exprs.filter((e): e is string => typeof e === 'string').slice(0, 4).map((e) => e.slice(0, 80))
+                        : [],
+                      createdAt: typeof p.createdAt === 'string' ? p.createdAt.slice(0, 40) : new Date().toISOString(),
+                    }));
+                }
+                if (full.notes && typeof full.notes === 'object') {
+                  for (const [k, v] of Object.entries(full.notes).slice(0, 50)) {
+                    if (typeof v === 'string' && v.trim()) {
+                      fullNotes[String(k).slice(0, 40)] = v.slice(0, 2000);
+                    }
+                  }
+                }
+              }
+            }
+
+            const rawName = (u.name || '').trim().slice(0, 60);
+            const safeName = rawName.length >= 2 ? rawName : 'Pelajar Studio';
+            const safeRole = clampFirestoreRole(u.role);
+            const rawContact = (u.email || u.phone || 'user@mathripay.app').trim().slice(0, 120);
+            const safeContact = rawContact.length >= 3 ? rawContact : 'user@mathripay.app';
+            const safeDevice = (u.signupDevice || 'Web Browser').trim().slice(0, 80);
+            const visitedCount = Math.min(
+              100,
+              Math.max(0, Object.keys(fullProgress.visited).length || Math.round(Number(u.visitedCount) || 0))
+            );
+            const streakCount = Math.min(36500, Math.max(0, fullProgress.streak.count));
+
+            const batch = writeBatch(db);
+            batch.set(doc(db, 'users', uid), {
+              uid,
+              displayName: safeName,
+              role: safeRole,
+              xp: fullProgress.xp,
+              visitedCount,
+              sessionsCompleted: fullProgress.sessionsCompleted,
+              streakCount,
+              bookmarksCount: fullBookmarks.length,
+              savedPlotsCount: fullPlots.length,
+              notesCount: Object.keys(fullNotes).length,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            batch.set(doc(db, 'users', uid, 'private', 'info'), {
+              uid,
+              fullName: safeName,
+              email: safeContact,
+              signupDevice: safeDevice,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            batch.set(doc(db, 'users', uid, 'workspace', 'data'), {
+              uid,
+              progress: fullProgress,
+              bookmarks: fullBookmarks,
+              savedPlots: fullPlots,
+              notes: fullNotes,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+            batch.set(doc(db, 'leaderboard', uid), {
+              uid,
+              displayName: anonymizeShortName(safeName),
+              role: safeRole,
+              xp: fullProgress.xp,
+              visitedCount,
+              streakCount,
+              updatedAt: serverTimestamp(),
+            });
+            await batch.commit();
+            didWrite = true;
+          } catch {
+            // keep remaining users syncing even if one fails
+          }
+        }
+
+        const evtBatch = writeBatch(db);
+        let evtBatchCount = 0;
+        for (const ev of missingEvents.slice(0, 50)) {
+          const eid = sanitizeFirestoreId(ev.id);
+          syncedEventIdsRef.current.add(eid);
+          const safeUid = sanitizeFirestoreId(ev.userId || 'user');
+          const safeName = (ev.name || 'Pengguna').trim().slice(0, 60) || 'Pengguna';
+          const safeContact = (ev.email || '—').trim().slice(0, 120) || '—';
+          const safeRole = clampFirestoreRole(ev.role);
+          const safeProvider =
+            ev.provider === 'google' ? 'google' : ev.provider === 'phone' ? 'phone' : 'email';
+          const safeEventType = ev.eventType === 'signup' ? 'signup' : 'login';
+          const safeDevice = (ev.device || 'Web Browser').trim().slice(0, 80);
+          const safeOccurred = (ev.createdAt || new Date().toISOString()).slice(0, 40);
+
+          evtBatch.set(doc(db, 'auth_events', eid), {
+            id: eid,
+            uid: safeUid,
+            name: safeName,
+            contact: safeContact,
+            role: safeRole,
+            provider: safeProvider,
+            eventType: safeEventType,
+            device: safeDevice,
+            occurredAt: safeOccurred,
+            createdAt: serverTimestamp(),
+          });
+          evtBatchCount += 1;
+        }
+        if (evtBatchCount > 0 && !cancelled) {
+          try {
+            await evtBatch.commit();
+            didWrite = true;
+          } catch {
+            // non-fatal
+          }
+        }
+
+        if (!cancelled && didWrite) {
+          setLastCloudSyncAt(new Date().toISOString());
+          await loadCloudUsers();
+        } else if (!cancelled && missingUsers.length === 0 && missingEvents.length === 0) {
+          setLastCloudSyncAt(new Date().toISOString());
+        }
+      } finally {
+        if (!cancelled) setCloudSyncing(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isOwnerFirebase,
+    usersLoading,
+    cloudLoading,
+    cloudSyncing,
+    serverUsers,
+    cloudUsers,
+    authEvents,
+    cloudAuthEvents,
+    getOwnerHeaders,
+    loadCloudUsers,
+  ]);
 
   useEffect(() => {
     if (!autoRefresh || !isOwner) return;
@@ -796,9 +1100,43 @@ export default function VisitorsPage() {
     });
   }, [cloudUsers, roleFilter, userQuery]);
 
+  const mergedAuthEvents = useMemo(() => {
+    const byIdMap = new Map<string, AuthEventRecord>();
+    for (const ev of cloudAuthEvents) {
+      byIdMap.set(ev.id, ev);
+    }
+    for (const ev of authEvents) {
+      const safeId = sanitizeFirestoreId(ev.id);
+      const existing = byIdMap.get(safeId);
+      if (existing) {
+        byIdMap.set(safeId, {
+          ...existing,
+          ip: ev.ip || existing.ip,
+          syncedCloud: true,
+        });
+      } else {
+        byIdMap.set(safeId, ev);
+      }
+    }
+    return Array.from(byIdMap.values()).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [authEvents, cloudAuthEvents]);
+
+  const mergedEventsSummary = useMemo(() => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    return {
+      totalEvents: mergedAuthEvents.length,
+      todaySignups: mergedAuthEvents.filter(
+        (e) => e.eventType === 'signup' && e.createdAt.startsWith(todayStr)
+      ).length,
+      todayLogins: mergedAuthEvents.filter(
+        (e) => e.eventType === 'login' && e.createdAt.startsWith(todayStr)
+      ).length,
+    };
+  }, [mergedAuthEvents]);
+
   const filteredAuthEvents = useMemo(() => {
     const q = userQuery.trim().toLowerCase();
-    return authEvents.filter((e) => {
+    return mergedAuthEvents.filter((e) => {
       if (roleFilter !== 'Semua' && e.role !== roleFilter) return false;
       if (!q) return true;
       return (
@@ -809,7 +1147,7 @@ export default function VisitorsPage() {
         e.ip.toLowerCase().includes(q)
       );
     });
-  }, [authEvents, roleFilter, userQuery]);
+  }, [mergedAuthEvents, roleFilter, userQuery]);
 
   const filteredVisits = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -1068,9 +1406,9 @@ export default function VisitorsPage() {
                 <History size={14} className="shrink-0 text-[var(--success)]" />
               </div>
               <div className="mt-1.5 font-display text-xl sm:text-3xl font-bold text-[var(--success)] tabular-nums">
-                {authEventsSummary ? `${authEventsSummary.todaySignups} / ${authEventsSummary.todayLogins}` : '—'}
+                {`${mergedEventsSummary.todaySignups} / ${mergedEventsSummary.todayLogins}`}
               </div>
-              <div className="mt-1 truncate text-[10px] sm:text-[11px] text-[var(--muted)]">{authEventsSummary?.totalEvents ?? 0} total aktivitas</div>
+              <div className="mt-1 truncate text-[10px] sm:text-[11px] text-[var(--muted)]">{mergedEventsSummary.totalEvents} total aktivitas</div>
             </div>
 
             <div className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 sm:p-5">
@@ -1143,7 +1481,7 @@ export default function VisitorsPage() {
                     Riwayat Pendaftaran &amp; Login Terbaru
                   </h2>
                   <p className="text-xs text-[var(--muted)]">
-                    Setiap pengguna yang mendaftar atau masuk lewat Email maupun Google Firebase langsung tercatat di sini.
+                    Setiap pengguna yang mendaftar atau masuk lewat Email, WhatsApp/HP, maupun Google Firebase langsung tercatat &amp; tersinkron ke Cloud Firestore.
                   </p>
                 </div>
               </div>
@@ -1207,11 +1545,17 @@ export default function VisitorsPage() {
                           <div className="font-mono text-[11px] text-[var(--muted)]">{ev.email}</div>
                         </td>
                         <td className="px-4 py-3 font-mono text-[11px] text-[var(--ink)] whitespace-nowrap">
-                          {ev.provider === 'google' ? 'Google Firebase' : 'Email & Sandi'}
+                          {ev.provider === 'google'
+                            ? 'Google Firebase'
+                            : ev.provider === 'phone'
+                              ? 'WhatsApp / HP'
+                              : 'Email & Sandi'}
                         </td>
                         <td className="px-4 py-3 text-[var(--muted)] whitespace-nowrap">{ev.role}</td>
                         <td className="px-5 py-3 text-[11px] text-[var(--muted)]">
-                          <div className="font-mono text-[var(--ink)]">{ev.ip || '—'}</div>
+                          <div className="font-mono text-[var(--ink)]">
+                            {ev.ip || (ev.syncedCloud ? 'Cloud Firestore' : '—')}
+                          </div>
                           <div>{ev.device || 'Web Browser'}</div>
                         </td>
                       </tr>
@@ -1229,17 +1573,21 @@ export default function VisitorsPage() {
                 <Cloud size={18} className="text-[var(--accent)]" />
                 <div>
                   <h2 className="font-display text-base font-bold text-[var(--ink)]">
-                    Database Cloud Firestore (Akun Google Firebase)
+                    Database Cloud Firestore (Seluruh Akun Tersinkron)
                   </h2>
                   <p className="text-xs text-[var(--muted)]">
-                    Terproteksi Firestore Security Rules — hanya terbaca oleh sesi Google pemilik ({OWNER_EMAIL}).
+                    Tersimpan permanen di akun Firebase Anda ({OWNER_EMAIL}) — mencakup pendaftar Google, Email, dan WhatsApp/HP.
                   </p>
                 </div>
               </div>
               {isOwnerFirebase && (
                 <span className="inline-flex items-center gap-1.5 font-mono text-xs font-semibold text-[var(--success)]">
                   <ShieldCheck size={14} />
-                  Firestore Pemilik Aktif
+                  {cloudSyncing
+                    ? 'Menyinkronkan ke Cloud...'
+                    : lastCloudSyncAt
+                      ? 'Tersinkron ke Cloud Firestore'
+                      : 'Firestore Pemilik Aktif'}
                 </span>
               )}
             </div>

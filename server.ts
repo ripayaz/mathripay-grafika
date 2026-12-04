@@ -772,14 +772,16 @@ app.post('/api/auth/event', async (req, res) => {
     res.status(401).json({ error: 'Token Firebase tidak valid.' });
     return;
   }
-  const { eventType, role, name } = req.body ?? {};
+  const { eventType, role, name, provider } = req.body ?? {};
   const uaInfo = parseUserAgent(req.headers['user-agent'] || '');
+  const resolvedProvider =
+    provider === 'email' ? 'email' : provider === 'phone' ? 'phone' : 'google';
   const event = recordAuthEvent({
     userId: verified.uid,
     name: typeof name === 'string' && name.trim() ? name : verified.name,
     email: verified.email,
     role: typeof role === 'string' ? role : 'Pelajar SMA',
-    provider: 'google',
+    provider: resolvedProvider,
     eventType: eventType === 'signup' ? 'signup' : 'login',
     ip: extractClientIp(req.headers, req.socket.remoteAddress),
     device: `${uaInfo.browser} · ${uaInfo.os} (${uaInfo.device})`,

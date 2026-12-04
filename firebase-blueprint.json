@@ -206,6 +206,74 @@
       },
       "required": ["uid", "displayName", "role", "xp", "visitedCount", "streakCount", "updatedAt"]
     },
+    "AuthEventLog": {
+      "title": "AuthEventLog",
+      "description": "Immutable signup and login activity record synced to Cloud Firestore.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Event document ID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "description": "User ID associated with this login/signup event",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Learner display name",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "contact": {
+          "type": "string",
+          "description": "Registered email or phone number",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "description": "Learner role",
+          "enum": ["Pelajar SMA", "Mahasiswa Teknik", "Insinyur / Praktisi", "Pengajar / Dosen", "Umum"],
+          "maxLength": 40
+        },
+        "provider": {
+          "type": "string",
+          "description": "Authentication provider used",
+          "enum": ["google", "email", "phone"],
+          "maxLength": 16
+        },
+        "eventType": {
+          "type": "string",
+          "description": "Signup or login action",
+          "enum": ["signup", "login"],
+          "maxLength": 16
+        },
+        "device": {
+          "type": "string",
+          "description": "Browser and OS label",
+          "maxLength": 80
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Original event timestamp ISO string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Firestore server timestamp"
+        }
+      },
+      "required": ["id", "uid", "name", "contact", "role", "provider", "eventType", "device", "occurredAt", "createdAt"]
+    },
     "ConnectionProbe": {
       "title": "ConnectionProbe",
       "description": "Read-only connection verification document for SDK startup probe.",
@@ -235,6 +303,10 @@
     "/leaderboard/{userId}": {
       "schema": { "$ref": "#/entities/LeaderboardEntry" },
       "description": "Public anonymized XP ranking collection (zero PII)."
+    },
+    "/auth_events/{eventId}": {
+      "schema": { "$ref": "#/entities/AuthEventLog" },
+      "description": "Immutable signup and login activity records viewable by the owner."
     },
     "/test/{docId}": {
       "schema": { "$ref": "#/entities/ConnectionProbe" },

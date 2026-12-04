@@ -165,18 +165,33 @@ service cloud.firestore {
         && data.progress.keys().hasOnly(['xp', 'streak', 'visited', 'topics', 'sessionsCompleted'])
         && data.progress.xp is number
         && data.progress.xp >= 0
+        && data.progress.xp <= 1000000
         && data.progress.sessionsCompleted is number
         && data.progress.sessionsCompleted >= 0
+        && data.progress.sessionsCompleted <= 100000
         && data.progress.streak is map
+        && data.progress.streak.keys().hasAll(['count', 'lastDay'])
+        && data.progress.streak.keys().hasOnly(['count', 'lastDay'])
+        && data.progress.streak.count is number
+        && data.progress.streak.count >= 0
+        && data.progress.streak.count <= 36500
+        && (data.progress.streak.lastDay == null || (data.progress.streak.lastDay is string && data.progress.streak.lastDay.size() <= 20))
         && data.progress.visited is map
+        && data.progress.visited.size() <= 200
         && data.progress.topics is map
+        && data.progress.topics.size() <= 200
         && data.bookmarks is list
         && data.bookmarks.size() <= 120
         && (data.bookmarks.size() == 0 || (data.bookmarks[0] is string && data.bookmarks[0].size() <= 80))
         && data.savedPlots is list
         && data.savedPlots.size() <= 30
-        && (data.savedPlots.size() == 0 || data.savedPlots[0] is map)
+        && (data.savedPlots.size() == 0 || (
+          data.savedPlots[0] is map
+          && data.savedPlots[0].keys().hasAll(['id', 'title', 'exprs', 'createdAt'])
+          && data.savedPlots[0].keys().hasOnly(['id', 'title', 'exprs', 'createdAt'])
+        ))
         && data.notes is map
+        && data.notes.size() <= 150
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -223,19 +238,77 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Validation blueprint: AuthEventLog (/auth_events/{eventId})
+    function isValidAuthEvent(data, eventId) {
+      return data.keys().hasAll([
+          'id',
+          'uid',
+          'name',
+          'contact',
+          'role',
+          'provider',
+          'eventType',
+          'device',
+          'occurredAt',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'uid',
+          'name',
+          'contact',
+          'role',
+          'provider',
+          'eventType',
+          'device',
+          'occurredAt',
+          'createdAt'
+        ])
+        && data.id is string
+        && isValidId(data.id)
+        && data.id == eventId
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 60
+        && data.contact is string
+        && data.contact.size() >= 1
+        && data.contact.size() <= 120
+        && data.role is string
+        && data.role.size() >= 2
+        && data.role.size() <= 40
+        && isAllowedRole(data.role)
+        && data.provider is string
+        && data.provider.size() >= 4
+        && data.provider.size() <= 16
+        && data.provider in ['google', 'email', 'phone']
+        && data.eventType is string
+        && data.eventType.size() >= 5
+        && data.eventType.size() <= 16
+        && data.eventType in ['signup', 'login']
+        && data.device is string
+        && data.device.size() <= 80
+        && data.occurredAt is string
+        && data.occurredAt.size() >= 4
+        && data.occurredAt.size() <= 40
+        && data.createdAt is timestamp;
+    }
+
     // /users/{userId}
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isVerifiedUser() && (isAdmin() || resource.data.uid == request.auth.uid);
 
       allow create: if isValidId(userId)
-        && isOwner(userId)
+        && isVerifiedUser()
         && isValidUserProfile(incoming(), userId)
-        && incoming().uid == request.auth.uid
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && ((isOwner(userId) && incoming().uid == request.auth.uid) || isAdmin());
 
-      allow update: if isValidId(userId)
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
@@ -281,14 +354,15 @@ service cloud.firestore {
         allow create: if isValidId(userId)
           && isValidId(docId)
           && docId == 'info'
-          && isOwner(userId)
+          && isVerifiedUser()
           && isValidUserPrivateInfo(incoming(), userId)
-          && incoming().uid == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && existsAfter(/databases/$(database)/documents/users/$(userId));
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && ((isOwner(userId) && incoming().uid == request.auth.uid) || isAdmin());
 
-        allow update: if isValidId(userId)
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
           && isValidId(docId)
           && docId == 'info'
           && isValidUserPrivateInfo(incoming(), userId)
@@ -312,14 +386,15 @@ service cloud.firestore {
         allow create: if isValidId(userId)
           && isValidId(docId)
           && docId == 'data'
-          && isOwner(userId)
+          && isVerifiedUser()
           && isValidUserWorkspace(incoming(), userId)
-          && incoming().uid == request.auth.uid
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && existsAfter(/databases/$(database)/documents/users/$(userId));
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && ((isOwner(userId) && incoming().uid == request.auth.uid) || isAdmin());
 
-        allow update: if isValidId(userId)
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
           && isValidId(docId)
           && docId == 'data'
           && isValidUserWorkspace(incoming(), userId)
@@ -345,15 +420,16 @@ service cloud.firestore {
     // /leaderboard/{userId} - Public non-PII ranking
     match /leaderboard/{userId} {
       allow get: if isValidId(userId);
-      allow list: if resource.data.xp >= 0;
+      allow list: if resource.data.xp is number && resource.data.xp >= 0;
 
       allow create: if isValidId(userId)
-        && isOwner(userId)
+        && isVerifiedUser()
         && isValidLeaderboardEntry(incoming(), userId)
-        && incoming().uid == request.auth.uid
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && ((isOwner(userId) && incoming().uid == request.auth.uid) || isAdmin());
 
-      allow update: if isValidId(userId)
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
         && isValidLeaderboardEntry(incoming(), userId)
         && incoming().uid == existing().uid
         && incoming().updatedAt == request.time
@@ -370,6 +446,21 @@ service cloud.firestore {
         );
 
       allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // /auth_events/{eventId} - Immutable signup/login audit trail
+    match /auth_events/{eventId} {
+      allow get: if isValidId(eventId) && isVerifiedUser() && (isAdmin() || (resource != null && resource.data.uid == request.auth.uid));
+      allow list: if isVerifiedUser() && (isAdmin() || resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(eventId)
+        && isVerifiedUser()
+        && isValidAuthEvent(incoming(), eventId)
+        && incoming().createdAt == request.time
+        && (incoming().uid == request.auth.uid || isAdmin());
+
+      allow update: if false;
+      allow delete: if isValidId(eventId) && isAdmin();
     }
 
     // /test/connection - SDK boot connectivity check

@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import {
   getRedirectResult,
   onAuthStateChanged,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
   signOut,
@@ -11,6 +12,7 @@ import {
   doc,
   getDoc,
   serverTimestamp,
+  setDoc,
   writeBatch,
   type Timestamp,
 } from 'firebase/firestore';
@@ -84,6 +86,7 @@ interface AuthContextValue {
   }) => Promise<{ ok: boolean; error?: string; user?: AuthUser }>;
   confirmSignupEmailLink: (input: {
     email: string;
+    password?: string;
     verificationToken?: string;
     initialProgress?: ProgressState;
   }) => Promise<{ ok: boolean; code?: string; error?: string; user?: AuthUser }>;
@@ -154,6 +157,27 @@ function clampRole(role?: string): string {
 function clampName(raw?: string | null, fallback = 'Pelajar Studio'): string {
   const clean = (raw || '').trim().slice(0, 60);
   return clean.length >= 2 ? clean : fallback;
+}
+
+function parseFirebaseDisplayMeta(
+  raw?: string | null,
+  fallbackName = 'Pelajar Studio'
+): { name: string; role?: string } {
+  let text = (raw || '').trim();
+  if (!text) return { name: fallbackName };
+  if (text.endsWith(' | pending')) {
+    text = text.slice(0, -' | pending'.length).trim();
+  }
+  const sep = text.lastIndexOf(' | ');
+  if (sep !== -1) {
+    const candidateRole = text.slice(sep + 3).trim();
+    const candidateName = clampName(text.slice(0, sep), fallbackName);
+    if ((ALLOWED_ROLES as readonly string[]).includes(candidateRole)) {
+      return { name: candidateName, role: candidateRole };
+    }
+    return { name: candidateName };
+  }
+  return { name: clampName(text, fallbackName) };
 }
 
 function anonymizeDisplayName(fullName: string): string {
@@ -268,6 +292,111 @@ function authHeaders(extra?: Record<string, string>): Record<string, string> {
   return headers;
 }
 
+function makeSafeFirestoreId(raw: string): string {
+  const clean = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  return clean || `id_${Date.now().toString(36)}`;
+}
+
+async function fetchApiJson<T extends Record<string, unknown>>(
+  url: string,
+  init?: RequestInit
+): Promise<
+  | { ok: true; status: number; data: T }
+  | { ok: false; status: number; code?: string; error: string; data?: T }
+> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const resp = await fetch(url, init);
+      const raw = await resp.text();
+      let parsed: (T & { code?: unknown; error?: unknown }) | null = null;
+      if (raw) {
+        try {
+          parsed = JSON.parse(raw) as T & { code?: unknown; error?: unknown };
+        } catch {
+          parsed = null;
+        }
+      }
+      if (
+        !parsed &&
+        (resp.status === 0 || resp.status === 502 || resp.status === 503 || resp.status === 504) &&
+        attempt === 0
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        continue;
+      }
+      if (!resp.ok) {
+        const errMsg =
+          parsed && typeof parsed.error === 'string' && parsed.error
+            ? parsed.error
+            : `Server sedang memulai ulang atau sibuk (HTTP ${resp.status}). Coba tekan tombol sekali lagi.`;
+        return {
+          ok: false,
+          status: resp.status,
+          code: parsed && typeof parsed.code === 'string' ? parsed.code : undefined,
+          error: errMsg,
+          data: (parsed || undefined) as T | undefined,
+        };
+      }
+      return {
+        ok: true,
+        status: resp.status,
+        data: (parsed || {}) as T,
+      };
+    } catch {
+      if (attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        continue;
+      }
+      return {
+        ok: false,
+        status: 0,
+        error: 'Koneksi ke server terputus. Periksa internet Anda lalu coba lagi.',
+      };
+    }
+  }
+  return {
+    ok: false,
+    status: 0,
+    error: 'Koneksi ke server terputus. Periksa internet Anda lalu coba lagi.',
+  };
+}
+
+async function writeFirestoreAuthEvent(
+  uid: string,
+  input: {
+    name: string;
+    contact: string;
+    role: string;
+    provider: 'google' | 'email' | 'phone';
+    eventType: 'signup' | 'login';
+  }
+): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) return;
+  const cleanUid = makeSafeFirestoreId(uid);
+  const eventId = makeSafeFirestoreId(
+    `evt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
+  );
+  const safeName = clampName(input.name, 'Pelajar Studio');
+  const safeContact = (input.contact || '').trim().slice(0, 120) || '—';
+  const safeRole = clampRole(input.role);
+  try {
+    await setDoc(doc(db, 'auth_events', eventId), {
+      id: eventId,
+      uid: cleanUid,
+      name: safeName,
+      contact: safeContact,
+      role: safeRole,
+      provider: input.provider,
+      eventType: input.eventType,
+      device: detectDeviceLabel(),
+      occurredAt: new Date().toISOString().slice(0, 40),
+      createdAt: serverTimestamp(),
+    });
+  } catch {
+    // non-fatal; SQLite keeps event log as backup
+  }
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -275,6 +404,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const pendingRoleRef = useRef<string | undefined>(undefined);
   const pendingProgressRef = useRef<ProgressState | undefined>(undefined);
+
+  const skipNextAuthStateRef = useRef(false);
 
   const [guestBookmarks, setGuestBookmarks] = useState<string[]>(() =>
     readStorage<string[]>(GUEST_BOOKMARKS_KEY, [])
@@ -286,8 +417,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     readStorage<Record<string, string>>(GUEST_NOTES_KEY, {})
   );
 
-  const postGoogleAuthEvent = useCallback(
-    async (fbUser: FirebaseUser, eventType: 'signup' | 'login', role: string, name: string) => {
+  const postFirebaseAuthEvent = useCallback(
+    async (
+      fbUser: FirebaseUser,
+      eventType: 'signup' | 'login',
+      role: string,
+      name: string,
+      provider: 'google' | 'email' | 'phone' = 'google'
+    ) => {
       try {
         const idToken = await fbUser.getIdToken();
         await fetch('/api/auth/event', {
@@ -296,7 +433,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             'Content-Type': 'application/json',
             'X-Firebase-Token': idToken,
           },
-          body: JSON.stringify({ eventType, role, name }),
+          body: JSON.stringify({ eventType, role, name, provider }),
         });
       } catch {
         // ignore network issues on analytics log
@@ -310,9 +447,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       fbUser: FirebaseUser,
       roleHint?: string,
       progressHint?: ProgressState,
-      isInteractiveSignIn = false
+      isInteractiveSignIn = false,
+      skipServerEvent = false
     ): Promise<AuthUser> => {
       const uid = fbUser.uid;
+      const fbProvider: 'google' | 'email' = fbUser.providerData.some(
+        (p) => p.providerId === 'google.com'
+      )
+        ? 'google'
+        : 'email';
       const profileRef = doc(db, 'users', uid);
       const privateRef = doc(db, 'users', uid, 'private', 'info');
       const workspaceRef = doc(db, 'users', uid, 'workspace', 'data');
@@ -325,7 +468,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         handleFirestoreError(error, OperationType.GET, `users/${uid}`);
       }
 
-      const fullName = clampName(fbUser.displayName || fbUser.email?.split('@')[0], 'Pelajar Studio');
+      const parsedMeta = parseFirebaseDisplayMeta(
+        fbUser.displayName,
+        fbUser.email?.split('@')[0] || 'Pelajar Studio'
+      );
+      const fullName = parsedMeta.name;
       const email = (fbUser.email || '').trim().toLowerCase().slice(0, 120);
 
       if (!profileSnap.exists()) {
@@ -333,7 +480,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const initBookmarks = clampBookmarks(guestBookmarks);
         const initPlots = clampSavedPlots(guestPlots);
         const initNotes = clampNotes(guestNotes);
-        const chosenRole = clampRole(roleHint);
+        const chosenRole = clampRole(roleHint || parsedMeta.role);
         const visitedCount = Math.min(100, Object.keys(initProg.visited).length);
 
         const batch = writeBatch(db);
@@ -384,7 +531,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           handleFirestoreError(error, OperationType.CREATE, `users/${uid}`);
         }
 
-        void postGoogleAuthEvent(fbUser, 'signup', chosenRole, fullName);
+        void writeFirestoreAuthEvent(uid, {
+          name: fullName,
+          contact: email,
+          role: chosenRole,
+          provider: fbProvider,
+          eventType: 'signup',
+        });
+        if (!skipServerEvent) {
+          void postFirebaseAuthEvent(fbUser, 'signup', chosenRole, fullName, fbProvider);
+        }
 
         const nowIso = new Date().toISOString();
         return {
@@ -392,6 +548,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           name: fullName,
           email,
           role: chosenRole,
+          emailVerified: fbUser.emailVerified,
           provider: 'firebase',
           createdAt: nowIso,
           lastLoginAt: nowIso,
@@ -415,7 +572,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       const resolvedName = clampName(String(privData?.fullName || pData.displayName || fullName));
-      const resolvedRole = clampRole(String(pData.role || ''));
+      const resolvedRole = clampRole(String(pData.role || roleHint || ''));
 
       if (isInteractiveSignIn) {
         try {
@@ -437,7 +594,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } catch {
           // non-fatal if timestamp refresh fails
         }
-        void postGoogleAuthEvent(fbUser, 'login', resolvedRole, resolvedName);
+        void writeFirestoreAuthEvent(uid, {
+          name: resolvedName,
+          contact: String(privData?.email || email),
+          role: resolvedRole,
+          provider: fbProvider,
+          eventType: 'login',
+        });
+        if (!skipServerEvent) {
+          void postFirebaseAuthEvent(fbUser, 'login', resolvedRole, resolvedName, fbProvider);
+        }
       }
 
       return {
@@ -445,6 +611,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         name: resolvedName,
         email: String(privData?.email || email),
         role: resolvedRole,
+        emailVerified: fbUser.emailVerified,
         provider: 'firebase',
         createdAt: timestampToIso(pData.createdAt),
         lastLoginAt: isInteractiveSignIn ? new Date().toISOString() : timestampToIso(pData.updatedAt),
@@ -454,7 +621,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         notes: clampNotes((wsData?.notes as Record<string, string>) || {}),
       };
     },
-    [guestBookmarks, guestNotes, guestPlots, postGoogleAuthEvent]
+    [guestBookmarks, guestNotes, guestPlots, postFirebaseAuthEvent]
   );
 
   // Check Firebase redirect results (for iOS standalone PWA) + Firebase Auth state + SQLite session
@@ -462,7 +629,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     void getRedirectResult(auth)
       .then(async (cred) => {
-        if (cred?.user && active) {
+        if (cred?.user && cred.user.emailVerified && active) {
           const hydrated = await hydrateFirebaseUser(cred.user, undefined, undefined, true);
           if (active) setUser(hydrated);
         }
@@ -472,7 +639,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       });
 
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      if (fbUser) {
+      if (fbUser && fbUser.emailVerified) {
+        if (skipNextAuthStateRef.current) {
+          skipNextAuthStateRef.current = false;
+          if (active) setLoading(false);
+          return;
+        }
         try {
           const hydrated = await hydrateFirebaseUser(
             fbUser,
@@ -490,21 +662,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      // Fall back to server SQLite session if no Firebase user signed in
+      // Fall back to server SQLite session if no verified Firebase user signed in
       try {
         localStorage.removeItem(LEGACY_TOKEN_KEY);
       } catch {
         // ignore
       }
-      fetch('/api/auth/me', { headers: authHeaders(), credentials: 'include' })
-        .then(async (resp) => {
-          if (!resp.ok) return null;
-          const data = await resp.json();
-          return data.user as AuthUser;
-        })
-        .then((u) => {
+      fetchApiJson<{ user?: AuthUser }>('/api/auth/me', {
+        headers: authHeaders(),
+        credentials: 'include',
+      })
+        .then((res) => {
           if (active) {
-            setUser(u ? { ...u, provider: 'server' } : null);
+            setUser(res.ok && res.data.user ? { ...res.data.user, provider: 'server' } : null);
           }
         })
         .catch(() => {})
@@ -591,11 +761,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       pendingRoleRef.current = role;
       pendingProgressRef.current = initialProgress;
+      skipNextAuthStateRef.current = true;
       const cred = await signInWithPopup(auth, googleProvider);
       const hydrated = await hydrateFirebaseUser(cred.user, role, initialProgress, true);
       setUser(hydrated);
       return { ok: true, user: hydrated };
     } catch (error) {
+      skipNextAuthStateRef.current = false;
       const msg = error instanceof Error ? error.message : String(error);
       const isStandalone =
         typeof window !== 'undefined' &&
@@ -630,26 +802,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const login = async (identifier: string, password: string) => {
-    try {
-      const resp = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ identifier, password }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        return { ok: false, code: data.code as string | undefined, error: data.error || 'Gagal masuk.' };
-      }
-      if (data.token) {
-        inMemorySessionToken = String(data.token);
-      }
-      const nextUser: AuthUser = { ...data.user, provider: 'server' };
-      setUser(nextUser);
-      return { ok: true, user: nextUser };
-    } catch {
-      return { ok: false, error: 'Tidak dapat terhubung ke server.' };
+    const res = await fetchApiJson<{ user?: AuthUser; token?: string }>('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ identifier, password }),
+    });
+    if (!res.ok || !res.data.user) {
+      return { ok: false, code: res.ok ? undefined : res.code, error: res.ok ? 'Gagal masuk.' : res.error };
     }
+    if (res.data.token) {
+      inMemorySessionToken = String(res.data.token);
+    }
+    let nextUser: AuthUser = { ...res.data.user, provider: 'server' };
+    const cleanId = identifier.trim();
+    if (cleanId.includes('@') && nextUser.emailVerified) {
+      try {
+        skipNextAuthStateRef.current = true;
+        pendingRoleRef.current = nextUser.role;
+        pendingProgressRef.current = nextUser.progress;
+        const cred = await signInWithEmailAndPassword(auth, cleanId.toLowerCase(), password);
+        if (cred.user.emailVerified) {
+          nextUser = await hydrateFirebaseUser(cred.user, nextUser.role, nextUser.progress, true, true);
+        } else {
+          skipNextAuthStateRef.current = false;
+        }
+      } catch {
+        skipNextAuthStateRef.current = false;
+      }
+    }
+    setUser(nextUser);
+    return { ok: true, user: nextUser };
   };
 
   const requestSignupOtp = async (input: {
@@ -658,30 +841,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     password: string;
     role?: string;
   }) => {
-    try {
-      const resp = await fetch('/api/auth/signup/request-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        return {
-          ok: false,
-          code: data.code as string | undefined,
-          error: data.error || 'Gagal mengirim kode verifikasi.',
-        };
-      }
+    const res = await fetchApiJson<{
+      expiresInSec?: number;
+      deliveryMode?: string;
+      otpToken?: string;
+      verificationToken?: string;
+    }>('/api/auth/signup/request-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) {
       return {
-        ok: true,
-        expiresInSec: Number(data.expiresInSec) || 600,
-        deliveryMode: (data.deliveryMode === 'firebase_link' ? 'firebase_link' : 'email') as 'email' | 'firebase_link',
-        otpToken: typeof data.otpToken === 'string' ? data.otpToken : undefined,
-        verificationToken: typeof data.verificationToken === 'string' ? data.verificationToken : undefined,
+        ok: false,
+        code: res.code,
+        error: res.error || 'Gagal mengirim kode verifikasi.',
       };
-    } catch {
-      return { ok: false, error: 'Tidak dapat terhubung ke server.' };
     }
+    return {
+      ok: true,
+      expiresInSec: Number(res.data.expiresInSec) || 600,
+      deliveryMode: (res.data.deliveryMode === 'firebase_link' ? 'firebase_link' : 'email') as
+        | 'email'
+        | 'firebase_link',
+      otpToken: typeof res.data.otpToken === 'string' ? res.data.otpToken : undefined,
+      verificationToken:
+        typeof res.data.verificationToken === 'string' ? res.data.verificationToken : undefined,
+    };
   };
 
   const verifySignupOtp = async (input: {
@@ -690,100 +876,115 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     otpToken?: string;
     initialProgress?: ProgressState;
   }) => {
-    try {
-      const resp = await fetch('/api/auth/signup/verify-otp', {
+    const res = await fetchApiJson<{ user?: AuthUser; token?: string }>(
+      '/api/auth/signup/verify-otp',
+      {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify(input),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        return { ok: false, error: data.error || 'Kode verifikasi tidak valid.' };
       }
-      if (data.token) {
-        inMemorySessionToken = String(data.token);
-      }
-      const nextUser: AuthUser = { ...data.user, provider: 'server' };
-      setUser(nextUser);
-      if (guestBookmarks.length || guestPlots.length || Object.keys(guestNotes).length) {
-        await persistWorkspace(
-          {
-            bookmarks: guestBookmarks,
-            savedPlots: guestPlots,
-            notes: guestNotes,
-          },
-          nextUser
-        );
-      }
-      return { ok: true, user: nextUser };
-    } catch {
-      return { ok: false, error: 'Tidak dapat terhubung ke server.' };
+    );
+    if (!res.ok || !res.data.user) {
+      return { ok: false, error: res.ok ? 'Kode verifikasi tidak valid.' : res.error };
     }
+    if (res.data.token) {
+      inMemorySessionToken = String(res.data.token);
+    }
+    const nextUser: AuthUser = { ...res.data.user, provider: 'server' };
+    setUser(nextUser);
+    if (guestBookmarks.length || guestPlots.length || Object.keys(guestNotes).length) {
+      await persistWorkspace(
+        {
+          bookmarks: guestBookmarks,
+          savedPlots: guestPlots,
+          notes: guestNotes,
+        },
+        nextUser
+      );
+    }
+    return { ok: true, user: nextUser };
   };
 
   const confirmSignupEmailLink = async (input: {
     email: string;
+    password?: string;
     verificationToken?: string;
     initialProgress?: ProgressState;
   }) => {
-    try {
-      const resp = await fetch('/api/auth/signup/confirm-email-link', {
+    const res = await fetchApiJson<{ user?: AuthUser; token?: string }>(
+      '/api/auth/signup/confirm-email-link',
+      {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify(input),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        return {
-          ok: false,
-          code: typeof data.code === 'string' ? data.code : undefined,
-          error: data.error || 'Email belum terverifikasi.',
-        };
+        body: JSON.stringify({
+          email: input.email,
+          verificationToken: input.verificationToken,
+          initialProgress: input.initialProgress,
+        }),
       }
-      if (data.token) {
-        inMemorySessionToken = String(data.token);
-      }
-      const nextUser: AuthUser = { ...data.user, provider: 'server' };
-      setUser(nextUser);
-      if (guestBookmarks.length || guestPlots.length || Object.keys(guestNotes).length) {
-        await persistWorkspace(
-          {
-            bookmarks: guestBookmarks,
-            savedPlots: guestPlots,
-            notes: guestNotes,
-          },
-          nextUser
-        );
-      }
-      return { ok: true, user: nextUser };
-    } catch {
-      return { ok: false, error: 'Tidak dapat terhubung ke server.' };
+    );
+    if (!res.ok || !res.data.user) {
+      return {
+        ok: false,
+        code: res.ok ? undefined : res.code,
+        error: res.ok ? 'Email belum terverifikasi.' : res.error,
+      };
     }
+    if (res.data.token) {
+      inMemorySessionToken = String(res.data.token);
+    }
+    let nextUser: AuthUser = { ...res.data.user, provider: 'server' };
+    if (input.password) {
+      try {
+        skipNextAuthStateRef.current = true;
+        pendingRoleRef.current = nextUser.role;
+        pendingProgressRef.current = nextUser.progress;
+        const cred = await signInWithEmailAndPassword(
+          auth,
+          input.email.trim().toLowerCase(),
+          input.password
+        );
+        if (cred.user.emailVerified) {
+          nextUser = await hydrateFirebaseUser(cred.user, nextUser.role, nextUser.progress, false, true);
+        } else {
+          skipNextAuthStateRef.current = false;
+        }
+      } catch {
+        skipNextAuthStateRef.current = false;
+      }
+    }
+    setUser(nextUser);
+    if (guestBookmarks.length || guestPlots.length || Object.keys(guestNotes).length) {
+      await persistWorkspace(
+        {
+          bookmarks: guestBookmarks,
+          savedPlots: guestPlots,
+          notes: guestNotes,
+        },
+        nextUser
+      );
+    }
+    return { ok: true, user: nextUser };
   };
 
   const loginWithPhone = async (phone: string, password: string) => {
-    try {
-      const resp = await fetch('/api/auth/phone/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ phone, password }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        return { ok: false, code: data.code as string | undefined, error: data.error || 'Gagal masuk.' };
-      }
-      if (data.token) {
-        inMemorySessionToken = String(data.token);
-      }
-      const nextUser: AuthUser = { ...data.user, provider: 'server' };
-      setUser(nextUser);
-      return { ok: true, user: nextUser };
-    } catch {
-      return { ok: false, error: 'Tidak dapat terhubung ke server.' };
+    const res = await fetchApiJson<{ user?: AuthUser; token?: string }>('/api/auth/phone/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify({ phone, password }),
+    });
+    if (!res.ok || !res.data.user) {
+      return { ok: false, code: res.ok ? undefined : res.code, error: res.ok ? 'Gagal masuk.' : res.error };
     }
+    if (res.data.token) {
+      inMemorySessionToken = String(res.data.token);
+    }
+    const nextUser: AuthUser = { ...res.data.user, provider: 'server' };
+    setUser(nextUser);
+    return { ok: true, user: nextUser };
   };
 
   const requestPhoneOtp = async (input: {
@@ -793,30 +994,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     password: string;
     role?: string;
   }) => {
-    try {
-      const resp = await fetch('/api/auth/phone/request-otp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(input),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        return {
-          ok: false,
-          code: data.code as string | undefined,
-          error: data.error || 'Gagal mengirim kode verifikasi ke nomor telepon.',
-        };
-      }
+    const res = await fetchApiJson<{
+      phone?: string;
+      expiresInSec?: number;
+      deliveryMode?: string;
+      otpToken?: string;
+    }>('/api/auth/phone/request-otp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) {
       return {
-        ok: true,
-        phone: String(data.phone || input.phone),
-        expiresInSec: Number(data.expiresInSec) || 600,
-        deliveryMode: (data.deliveryMode === 'whatsapp' ? 'whatsapp' : 'sms') as 'whatsapp' | 'sms',
-        otpToken: typeof data.otpToken === 'string' ? data.otpToken : undefined,
+        ok: false,
+        code: res.code,
+        error: res.error || 'Gagal mengirim kode verifikasi ke nomor telepon.',
       };
-    } catch {
-      return { ok: false, error: 'Tidak dapat terhubung ke server.' };
     }
+    return {
+      ok: true,
+      phone: String(res.data.phone || input.phone),
+      expiresInSec: Number(res.data.expiresInSec) || 600,
+      deliveryMode: (res.data.deliveryMode === 'whatsapp' ? 'whatsapp' : 'sms') as
+        | 'whatsapp'
+        | 'sms',
+      otpToken: typeof res.data.otpToken === 'string' ? res.data.otpToken : undefined,
+    };
   };
 
   const verifyPhoneOtp = async (input: {
@@ -826,76 +1029,64 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     otpToken?: string;
     initialProgress?: ProgressState;
   }) => {
-    try {
-      const resp = await fetch('/api/auth/phone/verify-otp', {
+    const res = await fetchApiJson<{ user?: AuthUser; token?: string }>(
+      '/api/auth/phone/verify-otp',
+      {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify(input),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        return { ok: false, error: data.error || 'Kode verifikasi tidak valid.' };
       }
-      if (data.token) {
-        inMemorySessionToken = String(data.token);
-      }
-      const nextUser: AuthUser = { ...data.user, provider: 'server' };
-      setUser(nextUser);
-      if (guestBookmarks.length || guestPlots.length || Object.keys(guestNotes).length) {
-        await persistWorkspace(
-          {
-            bookmarks: guestBookmarks,
-            savedPlots: guestPlots,
-            notes: guestNotes,
-          },
-          nextUser
-        );
-      }
-      return { ok: true, user: nextUser };
-    } catch {
-      return { ok: false, error: 'Tidak dapat terhubung ke server.' };
+    );
+    if (!res.ok || !res.data.user) {
+      return { ok: false, error: res.ok ? 'Kode verifikasi tidak valid.' : res.error };
     }
+    if (res.data.token) {
+      inMemorySessionToken = String(res.data.token);
+    }
+    const nextUser: AuthUser = { ...res.data.user, provider: 'server' };
+    setUser(nextUser);
+    if (guestBookmarks.length || guestPlots.length || Object.keys(guestNotes).length) {
+      await persistWorkspace(
+        {
+          bookmarks: guestBookmarks,
+          savedPlots: guestPlots,
+          notes: guestNotes,
+        },
+        nextUser
+      );
+    }
+    return { ok: true, user: nextUser };
   };
 
   const requestEmailVerifyOtp = async () => {
-    try {
-      const resp = await fetch('/api/auth/otp/request-verify', {
-        method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
-        credentials: 'include',
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        return { ok: false, error: data.error || 'Gagal mengirim kode OTP.' };
-      }
-      return {
-        ok: true,
-        expiresInSec: Number(data.expiresInSec) || 600,
-      };
-    } catch {
-      return { ok: false, error: 'Tidak dapat terhubung ke server.' };
+    const res = await fetchApiJson<{ expiresInSec?: number }>('/api/auth/otp/request-verify', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      return { ok: false, error: res.error || 'Gagal mengirim kode OTP.' };
     }
+    return {
+      ok: true,
+      expiresInSec: Number(res.data.expiresInSec) || 600,
+    };
   };
 
   const confirmEmailVerifyOtp = async (code: string) => {
-    try {
-      const resp = await fetch('/api/auth/otp/confirm-verify', {
-        method: 'POST',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
-        credentials: 'include',
-        body: JSON.stringify({ code }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        return { ok: false, error: data.error || 'Kode OTP tidak sesuai.' };
-      }
-      const nextUser: AuthUser = { ...data.user, provider: 'server' };
-      setUser(nextUser);
-      return { ok: true, user: nextUser };
-    } catch {
-      return { ok: false, error: 'Tidak dapat terhubung ke server.' };
+    const res = await fetchApiJson<{ user?: AuthUser }>('/api/auth/otp/confirm-verify', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify({ code }),
+    });
+    if (!res.ok || !res.data.user) {
+      return { ok: false, error: res.ok ? 'Kode OTP tidak sesuai.' : res.error };
     }
+    const nextUser: AuthUser = { ...res.data.user, provider: 'server' };
+    setUser(nextUser);
+    return { ok: true, user: nextUser };
   };
 
   const logout = async () => {
@@ -959,22 +1150,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    try {
-      const resp = await fetch('/api/auth/profile', {
-        method: 'PUT',
-        headers: authHeaders({ 'Content-Type': 'application/json' }),
-        credentials: 'include',
-        body: JSON.stringify(patch),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        return { ok: false, error: data.error || 'Gagal memperbarui profil.' };
-      }
-      setUser({ ...data.user, provider: 'server' });
-      return { ok: true };
-    } catch {
-      return { ok: false, error: 'Gagal menghubungi server.' };
+    const res = await fetchApiJson<{ user?: AuthUser }>('/api/auth/profile', {
+      method: 'PUT',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify(patch),
+    });
+    if (!res.ok || !res.data.user) {
+      return { ok: false, error: res.ok ? 'Gagal memperbarui profil.' : res.error };
     }
+    setUser({ ...res.data.user, provider: 'server' });
+    return { ok: true };
   };
 
   const bookmarks = user ? user.bookmarks : guestBookmarks;

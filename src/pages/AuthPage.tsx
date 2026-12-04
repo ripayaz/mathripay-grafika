@@ -79,6 +79,10 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [gatewayStatus, setGatewayStatus] = useState<{
+    configured: boolean;
+    phoneConfigured: boolean;
+  } | null>(null);
 
   useEffect(() => {
     setMode(defaultMode);
@@ -91,6 +95,27 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     setNotice(null);
     setFieldErrors({});
   }, [defaultMode]);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/mailer-status')
+      .then(async (r) => {
+        if (!r.ok) return null;
+        return (await r.json()) as { configured?: boolean; phoneConfigured?: boolean };
+      })
+      .then((d) => {
+        if (active && d) {
+          setGatewayStatus({
+            configured: Boolean(d.configured),
+            phoneConfigured: Boolean(d.phoneConfigured),
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -314,6 +339,7 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     try {
       const res = await confirmSignupEmailLink({
         email,
+        password: signupPassword,
         verificationToken,
         initialProgress: currentProgressSnapshot(),
       });
@@ -701,6 +727,22 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                 Via WhatsApp (HP)
               </button>
             </div>
+
+            {signupChannel === 'phone' && gatewayStatus && !gatewayStatus.phoneConfigured && (
+              <div className="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-3.5 py-3 text-xs leading-relaxed text-[var(--ink)] space-y-2">
+                <p>
+                  Pengiriman OTP WhatsApp (Fonnte) belum diaktifkan di server. Anda tetap dapat mendaftar langsung melalui <strong>Via Email (Gmail)</strong> dengan data yang sama.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => switchSignupChannel('email')}
+                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-fg)] hover:opacity-90"
+                >
+                  Pindah ke Verifikasi Email
+                  <ArrowRight size={13} />
+                </button>
+              </div>
+            )}
 
             <form noValidate onSubmit={handleSendSignupVerification} className="space-y-3.5">
               <div className="space-y-1.5">
