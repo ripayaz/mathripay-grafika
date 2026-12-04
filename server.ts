@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -7,13 +8,16 @@ import {
   authenticatePhoneUser,
   cancelPendingOtp,
   changeUserPassword,
+  confirmFirebaseEmailVerification,
   deleteRegisteredUser,
   getLeaderboard,
   getRegisteredUserById,
   getSessionUser,
   listAuthEvents,
   listRegisteredUsers,
+  normalizePhone,
   prepareEmailVerifyOtp,
+  prepareFirebaseEmailVerification,
   preparePhoneOtp,
   prepareSignupOtp,
   recordAuthEvent,
@@ -26,8 +30,10 @@ import {
   verifySignupOtpAndCreateUser,
 } from './server/auth.ts';
 import {
+  getAdminOtpGatewayStatus,
   getMailerStatus,
   getPhoneMailerStatus,
+  saveOtpGatewaySettings,
   sendOtpEmail,
   sendPhoneOtp,
 } from './server/mailer.ts';
@@ -397,6 +403,35 @@ app.post('/api/auth/signup/request-otp', async (req, res) => {
     return;
   }
 
+  if (!getMailerStatus().configured) {
+    const fbPrep = await prepareFirebaseEmailVerification({
+      name,
+      email,
+      password,
+      role: typeof role === 'string' ? role : 'Pelajar SMA',
+    });
+    if (!fbPrep.ok) {
+      const status =
+        fbPrep.code === 'EMAIL_EXISTS'
+          ? 409
+          : fbPrep.code === 'COOLDOWN'
+            ? 429
+            : fbPrep.code === 'UNAVAILABLE'
+              ? 502
+              : 400;
+      res.status(status).json({ code: fbPrep.code, error: fbPrep.error });
+      return;
+    }
+    res.json({
+      ok: true,
+      email: fbPrep.email,
+      expiresInSec: fbPrep.expiresInSec,
+      deliveryMode: 'firebase_link',
+      verificationToken: fbPrep.verificationToken,
+    });
+    return;
+  }
+
   const prep = prepareSignupOtp({
     name,
     email,
@@ -406,19 +441,6 @@ app.post('/api/auth/signup/request-otp', async (req, res) => {
   if (!prep.ok) {
     const status = prep.code === 'EMAIL_EXISTS' ? 409 : prep.code === 'COOLDOWN' ? 429 : 400;
     res.status(status).json({ code: prep.code, error: prep.error });
-    return;
-  }
-
-  const mailerStatus = getMailerStatus();
-  if (!mailerStatus.configured) {
-    res.json({
-      ok: true,
-      email: prep.email,
-      expiresInSec: prep.expiresInSec,
-      deliveryMode: 'instant',
-      otpCode: prep.code,
-      otpToken: prep.otpToken,
-    });
     return;
   }
 
@@ -474,6 +496,33 @@ app.post('/api/auth/signup/verify-otp', async (req, res) => {
   res.status(201).json({ ok: true, user: result.user, token: result.token });
 });
 
+app.post('/api/auth/signup/confirm-email-link', async (req, res) => {
+  const clientIp = extractClientIp(req.headers, req.socket.remoteAddress);
+  if (isAuthRateLimited(`otp-ver:${clientIp}`, 20, 60_000)) {
+    res.status(429).json({ error: 'Terlalu banyak percobaan verifikasi. Coba lagi sebentar.' });
+    return;
+  }
+  const { email, verificationToken, initialProgress } = req.body ?? {};
+  if (typeof email !== 'string') {
+    res.status(400).json({ error: 'Alamat email wajib diisi.' });
+    return;
+  }
+  const uaInfo = parseUserAgent(req.headers['user-agent'] || '');
+  const result = await confirmFirebaseEmailVerification({
+    email,
+    verificationToken: typeof verificationToken === 'string' ? verificationToken : undefined,
+    signupIp: clientIp,
+    signupDevice: `${uaInfo.browser} · ${uaInfo.os} (${uaInfo.device})`,
+    initialProgress,
+  });
+  if (!result.ok) {
+    res.status(400).json({ code: result.code, error: result.error });
+    return;
+  }
+  setAuthCookie(req, res, result.token);
+  res.status(201).json({ ok: true, user: result.user, token: result.token });
+});
+
 app.post('/api/auth/otp/request-verify', async (req, res) => {
   if (!isSameOriginMutation(req)) {
     res.status(403).json({ error: 'Permintaan lintas origin ditolak.' });
@@ -488,16 +537,6 @@ app.post('/api/auth/otp/request-verify', async (req, res) => {
   const prep = prepareEmailVerifyOtp(user.id);
   if (!prep.ok) {
     res.status(400).json({ error: prep.error });
-    return;
-  }
-  if (!getMailerStatus().configured) {
-    res.json({
-      ok: true,
-      email: prep.email,
-      expiresInSec: prep.expiresInSec,
-      deliveryMode: 'instant',
-      otpCode: prep.code,
-    });
     return;
   }
   const sent = await sendOtpEmail({
@@ -663,19 +702,6 @@ app.post('/api/auth/phone/request-otp', async (req, res) => {
   if (!prep.ok) {
     const status = prep.code === 'PHONE_EXISTS' ? 409 : prep.code === 'COOLDOWN' ? 429 : 400;
     res.status(status).json({ code: prep.code, error: prep.error });
-    return;
-  }
-
-  const phoneStatus = getPhoneMailerStatus();
-  if (!phoneStatus.configured) {
-    res.json({
-      ok: true,
-      phone: prep.phone,
-      expiresInSec: prep.expiresInSec,
-      deliveryMode: 'instant',
-      otpCode: prep.code,
-      otpToken: prep.otpToken,
-    });
     return;
   }
 
@@ -1045,6 +1071,83 @@ app.put('/api/admin/seo', requireOwner, (req, res) => {
   setSiteSetting('google_html_file', rawHtmlFile);
   setSiteSetting('canonical_base_url', rawCanonical);
   res.json(buildSeoStatusPayload(req));
+});
+
+app.get('/api/admin/otp-gateway', requireOwner, (_req, res) => {
+  res.json({ ok: true, gateway: getAdminOtpGatewayStatus() });
+});
+
+app.put('/api/admin/otp-gateway', requireOwner, (req, res) => {
+  const result = saveOtpGatewaySettings((req.body ?? {}) as Record<string, unknown>);
+  if (!result.ok) {
+    res.status(400).json({ error: result.error });
+    return;
+  }
+  res.json({ ok: true, gateway: result.status });
+});
+
+app.post('/api/admin/otp-gateway/test', requireOwner, async (req, res) => {
+  const { channel, target } = req.body ?? {};
+  if (channel !== 'email' && channel !== 'phone') {
+    res.status(400).json({ error: 'Pilih kanal uji coba email atau phone.' });
+    return;
+  }
+  if (typeof target !== 'string' || !target.trim()) {
+    res.status(400).json({ error: 'Tujuan pengiriman uji coba wajib diisi.' });
+    return;
+  }
+
+  const testCode = String(crypto.randomInt(100000, 1000000));
+  if (channel === 'email') {
+    const cleanEmail = target.trim().toLowerCase().slice(0, 120);
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      res.status(400).json({ error: 'Format alamat email tujuan uji coba tidak valid.' });
+      return;
+    }
+    const sent = await sendOtpEmail({
+      to: cleanEmail,
+      name: 'Pengelola',
+      code: testCode,
+      purpose: 'verify_email',
+    });
+    if (!sent.ok) {
+      res.status(sent.code === 'MAILER_NOT_CONFIGURED' ? 503 : 502).json({
+        code: sent.code,
+        error: sent.error,
+      });
+      return;
+    }
+    res.json({
+      ok: true,
+      provider: sent.provider,
+      message: `Email uji coba berisi kode 6 digit berhasil dikirim ke ${cleanEmail} via ${sent.provider.toUpperCase()}.`,
+    });
+    return;
+  }
+
+  const normalizedPhone = normalizePhone(target);
+  if (!normalizedPhone) {
+    res.status(400).json({ error: 'Format nomor WhatsApp tujuan uji coba tidak valid (contoh: 081234567890).' });
+    return;
+  }
+  const sent = await sendPhoneOtp({
+    toPhone: normalizedPhone,
+    name: 'Pengelola',
+    code: testCode,
+    purpose: 'signup',
+  });
+  if (!sent.ok) {
+    res.status(sent.code === 'PHONE_GATEWAY_NOT_CONFIGURED' ? 503 : 502).json({
+      code: sent.code,
+      error: sent.error,
+    });
+    return;
+  }
+  res.json({
+    ok: true,
+    provider: sent.provider,
+    message: `Pesan WhatsApp uji coba berisi kode 6 digit berhasil dikirim ke ${normalizedPhone} via ${sent.provider.toUpperCase()}.`,
+  });
 });
 
 app.get('/api/admin/seo/probe', requireOwner, async (req, res) => {

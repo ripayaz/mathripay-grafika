@@ -184,15 +184,20 @@ function rememberPendingPassword(otpId: string, password: string, exp: number) {
   pendingPlainPasswords.set(otpId, { password, exp });
 }
 
-function takePendingPassword(otpId?: string, encPw?: string): string {
+function peekPendingPassword(otpId?: string, encPw?: string): string {
   if (otpId) {
     const entry = pendingPlainPasswords.get(otpId);
-    pendingPlainPasswords.delete(otpId);
     if (entry && entry.exp > Date.now()) {
       return entry.password;
     }
   }
   return decryptPendingPassword(encPw);
+}
+
+function takePendingPassword(otpId?: string, encPw?: string): string {
+  const pw = peekPendingPassword(otpId, encPw);
+  if (otpId) pendingPlainPasswords.delete(otpId);
+  return pw;
 }
 
 let cachedFirebaseKey: string | null = null;
@@ -225,25 +230,81 @@ function phoneToFirebaseEmail(phone: string): string {
   return `tel.${digits}@phone.mathripay.app`;
 }
 
-function encodeDisplayMeta(name: string, role: string): string {
+function encodeDisplayMeta(name: string, role: string, pending = false): string {
+  if (pending) {
+    return `${name.slice(0, 50)} | ${role.slice(0, 35)} | pending`;
+  }
   return `${name.slice(0, 60)} | ${role.slice(0, 40)}`;
 }
 
-function decodeDisplayMeta(raw: string | undefined, fallbackName: string): { name: string; role: string } {
-  if (!raw || !raw.trim()) return { name: fallbackName, role: 'Pelajar SMA' };
-  const idx = raw.lastIndexOf(' | ');
-  if (idx === -1) return { name: raw.trim().slice(0, 60), role: 'Pelajar SMA' };
-  const n = raw.slice(0, idx).trim().slice(0, 60) || fallbackName;
-  const r = raw.slice(idx + 3).trim().slice(0, 40) || 'Pelajar SMA';
-  return { name: n, role: r };
+function decodeDisplayMeta(
+  raw: string | undefined,
+  fallbackName: string
+): { name: string; role: string; pending: boolean } {
+  if (!raw || !raw.trim()) return { name: fallbackName, role: 'Pelajar SMA', pending: false };
+  let text = raw.trim();
+  let pending = false;
+  if (text.endsWith(' | pending')) {
+    pending = true;
+    text = text.slice(0, -' | pending'.length).trim();
+  }
+  const idx = text.lastIndexOf(' | ');
+  if (idx === -1) return { name: text.slice(0, 60) || fallbackName, role: 'Pelajar SMA', pending };
+  const n = text.slice(0, idx).trim().slice(0, 60) || fallbackName;
+  const r = text.slice(idx + 3).trim().slice(0, 40) || 'Pelajar SMA';
+  return { name: n, role: r, pending };
+}
+
+async function firebaseLookupEmailVerified(apiKey: string, idToken: string): Promise<boolean> {
+  if (!apiKey || !idToken) return false;
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+    if (!resp.ok) return false;
+    const data = (await resp.json().catch(() => ({}))) as {
+      users?: Array<{ emailVerified?: boolean }>;
+    };
+    return Boolean(data.users?.[0]?.emailVerified);
+  } catch {
+    return false;
+  }
+}
+
+async function firebaseUpdateDisplayMeta(
+  apiKey: string,
+  idToken: string,
+  name: string,
+  role: string,
+  pending = false
+): Promise<void> {
+  if (!apiKey || !idToken) return;
+  await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:update?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        idToken,
+        displayName: encodeDisplayMeta(name, role, pending),
+        returnSecureToken: false,
+      }),
+    }
+  ).catch(() => {});
 }
 
 async function firebaseSignUpAccount(
   email: string,
   password: string,
   name: string,
-  role: string
-): Promise<{ ok: true; uid: string } | { ok: false; code: 'EMAIL_EXISTS' | 'UNAVAILABLE' }> {
+  role: string,
+  pending = false
+): Promise<{ ok: true; uid: string; idToken: string } | { ok: false; code: 'EMAIL_EXISTS' | 'UNAVAILABLE' }> {
   const apiKey = getFirebaseApiKey();
   if (!apiKey || !password) return { ok: false, code: 'UNAVAILABLE' };
   try {
@@ -268,20 +329,11 @@ async function firebaseSignUpAccount(
       return { ok: false, code: 'UNAVAILABLE' };
     }
     if (data.idToken) {
-      await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:update?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            idToken: data.idToken,
-            displayName: encodeDisplayMeta(name, role),
-            returnSecureToken: false,
-          }),
-        }
-      ).catch(() => {});
+      await firebaseUpdateDisplayMeta(apiKey, data.idToken, name, role, pending);
     }
-    return data.localId ? { ok: true, uid: data.localId } : { ok: false, code: 'UNAVAILABLE' };
+    return data.localId && data.idToken
+      ? { ok: true, uid: data.localId, idToken: data.idToken }
+      : { ok: false, code: 'UNAVAILABLE' };
   } catch {
     return { ok: false, code: 'UNAVAILABLE' };
   }
@@ -291,7 +343,7 @@ async function firebaseSignInAccount(
   email: string,
   password: string
 ): Promise<
-  | { ok: true; uid: string; name: string; role: string }
+  | { ok: true; uid: string; idToken: string; name: string; role: string; pending: boolean; emailVerified: boolean }
   | { ok: false; code: 'NOT_FOUND' | 'WRONG_PASSWORD' | 'UNAVAILABLE' }
 > {
   const apiKey = getFirebaseApiKey();
@@ -307,6 +359,7 @@ async function firebaseSignInAccount(
     );
     const data = (await resp.json().catch(() => ({}))) as {
       localId?: string;
+      idToken?: string;
       displayName?: string;
       error?: { message?: string };
     };
@@ -321,8 +374,20 @@ async function firebaseSignInAccount(
       return { ok: false, code: 'UNAVAILABLE' };
     }
     const meta = decodeDisplayMeta(data.displayName, email.split('@')[0] || 'Pengguna');
-    return data.localId
-      ? { ok: true, uid: data.localId, name: meta.name, role: meta.role }
+    const emailVerified = data.idToken ? await firebaseLookupEmailVerified(apiKey, data.idToken) : false;
+    if (meta.pending && emailVerified && data.idToken) {
+      await firebaseUpdateDisplayMeta(apiKey, data.idToken, meta.name, meta.role, false);
+    }
+    return data.localId && data.idToken
+      ? {
+          ok: true,
+          uid: data.localId,
+          idToken: data.idToken,
+          name: meta.name,
+          role: meta.role,
+          pending: meta.pending,
+          emailVerified,
+        }
       : { ok: false, code: 'UNAVAILABLE' };
   } catch {
     return { ok: false, code: 'UNAVAILABLE' };
@@ -872,6 +937,263 @@ export async function verifySignupOtpAndCreateUser(input: {
   return { ok: true, user: rowToPublicUser(createdRow), token };
 }
 
+export async function prepareFirebaseEmailVerification(input: {
+  name: string;
+  email: string;
+  password: string;
+  role?: string;
+}): Promise<
+  | { ok: true; email: string; name: string; expiresInSec: number; verificationToken: string }
+  | { ok: false; code: 'INVALID_INPUT' | 'EMAIL_EXISTS' | 'COOLDOWN' | 'UNAVAILABLE'; error: string }
+> {
+  const name = input.name.trim().slice(0, 60);
+  const email = input.email.trim().toLowerCase().slice(0, 120);
+  const password = input.password;
+  const role = (input.role || 'Pelajar SMA').trim().slice(0, 40) || 'Pelajar SMA';
+
+  if (name.length < 2) {
+    return { ok: false, code: 'INVALID_INPUT', error: 'Nama lengkap minimal 2 karakter.' };
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, code: 'INVALID_INPUT', error: 'Format alamat email tidak valid.' };
+  }
+  if (email === OWNER_EMAIL) {
+    return {
+      ok: false,
+      code: 'INVALID_INPUT',
+      error: 'Email pengelola menggunakan tombol Lanjutkan dengan Google.',
+    };
+  }
+  const passwordError = getPasswordValidationError(password);
+  if (passwordError) {
+    return { ok: false, code: 'INVALID_INPUT', error: passwordError };
+  }
+
+  const db = getDb();
+  const existingUser = db.prepare(`SELECT id FROM users WHERE email = ?`).get(email) as { id: string } | undefined;
+  if (existingUser) {
+    return {
+      ok: false,
+      code: 'EMAIL_EXISTS',
+      error: 'Email tersebut sudah terdaftar. Silakan langsung masuk.',
+    };
+  }
+
+  const latestOtp = db
+    .prepare(`SELECT created_at FROM email_otps WHERE email = ? AND purpose = 'signup_link' ORDER BY created_at DESC LIMIT 1`)
+    .get(email) as { created_at: string } | undefined;
+  if (latestOtp) {
+    const elapsed = Date.now() - new Date(latestOtp.created_at).getTime();
+    if (elapsed >= 0 && elapsed < OTP_RESEND_COOLDOWN_MS) {
+      const waitSec = Math.max(1, Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsed) / 1000));
+      return {
+        ok: false,
+        code: 'COOLDOWN',
+        error: `Tunggu ${waitSec} detik sebelum mengirim ulang email verifikasi.`,
+      };
+    }
+  }
+
+  const apiKey = getFirebaseApiKey();
+  if (!apiKey) {
+    return {
+      ok: false,
+      code: 'UNAVAILABLE',
+      error: 'Layanan verifikasi email belum siap di server.',
+    };
+  }
+
+  let idToken = '';
+  const signUp = await firebaseSignUpAccount(email, password, name, role, true);
+  if (signUp.ok) {
+    idToken = signUp.idToken;
+  } else if (signUp.code === 'EMAIL_EXISTS') {
+    const signIn = await firebaseSignInAccount(email, password);
+    if (signIn.ok && !signIn.emailVerified) {
+      idToken = signIn.idToken;
+      await firebaseUpdateDisplayMeta(apiKey, idToken, name, role, true);
+    } else {
+      return {
+        ok: false,
+        code: 'EMAIL_EXISTS',
+        error: 'Email tersebut sudah terdaftar. Silakan langsung masuk.',
+      };
+    }
+  } else {
+    return {
+      ok: false,
+      code: 'UNAVAILABLE',
+      error: 'Gagal terhubung ke layanan verifikasi email.',
+    };
+  }
+
+  const oobResp = await fetch(
+    `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestType: 'VERIFY_EMAIL', idToken }),
+    }
+  ).catch(() => null);
+  if (!oobResp || !oobResp.ok) {
+    const errData = oobResp ? ((await oobResp.json().catch(() => ({}))) as { error?: { message?: string } }) : {};
+    if (errData.error?.message?.includes('TOO_MANY_ATTEMPTS')) {
+      return {
+        ok: false,
+        code: 'COOLDOWN',
+        error: 'Terlalu sering mengirim email verifikasi. Tunggu sebentar lalu coba lagi.',
+      };
+    }
+    return {
+      ok: false,
+      code: 'UNAVAILABLE',
+      error: 'Gagal mengirim email verifikasi. Coba lagi sebentar.',
+    };
+  }
+
+  const now = Date.now();
+  const ttlMs = 30 * 60 * 1000;
+  const linkId = `lnk_${crypto.randomBytes(8).toString('hex')}`;
+  const passwordHash = hashPassword(password);
+  const encPw = encryptPendingPassword(password);
+
+  rememberPendingPassword(linkId, password, now + ttlMs);
+
+  db.prepare(`DELETE FROM email_otps WHERE email = ? AND purpose = 'signup_link'`).run(email);
+  db.prepare(`
+    INSERT INTO email_otps (id, email, purpose, name, role, password_hash, otp_hash, attempts, expires_at, created_at)
+    VALUES (?, ?, 'signup_link', ?, ?, ?, 'firebase_link', 0, ?, ?)
+  `).run(linkId, email, name, role, passwordHash, new Date(now + ttlMs).toISOString(), new Date(now).toISOString());
+
+  const verificationToken = signOtpEnvelope({
+    purpose: 'signup',
+    target: email,
+    name,
+    role,
+    passwordHash,
+    encPw,
+    otpHash: 'firebase_link',
+    exp: now + ttlMs,
+  });
+
+  return {
+    ok: true,
+    email,
+    name,
+    expiresInSec: Math.round(ttlMs / 1000),
+    verificationToken,
+  };
+}
+
+export async function confirmFirebaseEmailVerification(input: {
+  email: string;
+  verificationToken?: string;
+  signupIp?: string;
+  signupDevice?: string;
+  initialProgress?: Partial<UserProgressData>;
+}): Promise<{ ok: true; user: PublicUser; token: string } | { ok: false; code?: string; error: string }> {
+  const email = input.email.trim().toLowerCase().slice(0, 120);
+  if (!email) {
+    return { ok: false, error: 'Alamat email tidak valid.' };
+  }
+
+  const db = getDb();
+  const linkRow = db
+    .prepare(`SELECT * FROM email_otps WHERE email = ? AND purpose = 'signup_link' ORDER BY created_at DESC LIMIT 1`)
+    .get(email) as
+    | {
+        id: string;
+        name: string;
+        role: string;
+        password_hash: string;
+        expires_at: string;
+      }
+    | undefined;
+
+  const env = verifyOtpEnvelope(input.verificationToken);
+  const plainPassword = peekPendingPassword(linkRow?.id, env?.encPw);
+  const resolvedName = linkRow?.name || env?.name || email.split('@')[0] || 'Pengguna';
+  const resolvedRole = linkRow?.role || env?.role || 'Pelajar SMA';
+  const resolvedPasswordHash = linkRow?.password_hash || env?.passwordHash || '';
+
+  if (!plainPassword || (!linkRow && (!env || env.purpose !== 'signup' || env.target !== email))) {
+    return {
+      ok: false,
+      error: 'Sesi verifikasi sudah kedaluwarsa. Silakan kirim ulang email verifikasi.',
+    };
+  }
+  if (env && env.exp <= Date.now()) {
+    return {
+      ok: false,
+      error: 'Sesi verifikasi sudah kedaluwarsa. Silakan kirim ulang email verifikasi.',
+    };
+  }
+
+  const signIn = await firebaseSignInAccount(email, plainPassword);
+  if (!signIn.ok) {
+    return {
+      ok: false,
+      error: 'Gagal memeriksa status verifikasi email Anda. Coba lagi sebentar.',
+    };
+  }
+  if (!signIn.emailVerified) {
+    return {
+      ok: false,
+      code: 'NOT_VERIFIED_YET',
+      error: 'Email Anda belum terverifikasi. Buka email verifikasi di kotak masuk atau folder Spam Gmail Anda, klik tautannya, lalu ketuk tombol ini lagi.',
+    };
+  }
+
+  if (linkRow?.id) {
+    pendingPlainPasswords.delete(linkRow.id);
+  }
+  const now = new Date().toISOString();
+  const progress = sanitizeProgress(input.initialProgress);
+  const signupIp = (input.signupIp || '').slice(0, 64);
+  const signupDevice = (input.signupDevice || '').slice(0, 80);
+
+  db.prepare(`
+    INSERT INTO users (
+      id, name, email, role, password_hash, signup_ip, signup_device,
+      created_at, last_login_at, progress_json, bookmarks_json, saved_plots_json, notes_json, email_verified
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', '{}', 1)
+    ON CONFLICT(id) DO UPDATE SET
+      name = excluded.name,
+      role = excluded.role,
+      password_hash = excluded.password_hash,
+      last_login_at = excluded.last_login_at,
+      email_verified = 1
+  `).run(
+    signIn.uid,
+    resolvedName,
+    email,
+    resolvedRole,
+    resolvedPasswordHash || hashPassword(plainPassword),
+    signupIp,
+    signupDevice,
+    now,
+    now,
+    JSON.stringify(progress)
+  );
+
+  db.prepare(`DELETE FROM email_otps WHERE email = ? AND purpose = 'signup_link'`).run(email);
+
+  recordAuthEvent({
+    userId: signIn.uid,
+    name: resolvedName,
+    email,
+    role: resolvedRole,
+    provider: 'email',
+    eventType: 'signup',
+    ip: signupIp,
+    device: signupDevice,
+  });
+
+  const createdRow = db.prepare(`SELECT * FROM users WHERE id = ?`).get(signIn.uid) as unknown as UserRow;
+  const token = createSession(signIn.uid);
+  return { ok: true, user: rowToPublicUser(createdRow), token };
+}
+
 export function prepareEmailVerifyOtp(userId: string):
   | { ok: true; otpId: string; email: string; name: string; code: string; expiresInSec: number }
   | { ok: false; error: string } {
@@ -1002,6 +1324,13 @@ export async function authenticateUser(
         ok: false,
         code: 'EMAIL_NOT_REGISTERED',
         error: 'Email tersebut belum terdaftar. Silakan daftar terlebih dahulu.',
+      };
+    }
+    if (fbRes.pending && !fbRes.emailVerified) {
+      return {
+        ok: false,
+        code: 'NOT_VERIFIED',
+        error: 'Email Anda belum diverifikasi. Silakan buka kotak masuk atau folder Spam Gmail Anda dan klik tautan verifikasi terlebih dahulu.',
       };
     }
     const nowIso = new Date().toISOString();

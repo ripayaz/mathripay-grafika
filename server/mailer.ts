@@ -1,13 +1,56 @@
 import nodemailer from 'nodemailer';
+import { getSiteSetting, setSiteSetting } from './db.ts';
 
 export interface MailerStatus {
   configured: boolean;
   provider: 'resend' | 'smtp' | 'none';
+  source: 'env' | 'console' | 'none';
 }
 
 export interface PhoneMailerStatus {
   configured: boolean;
   provider: 'fonnte' | 'twilio' | 'none';
+  source: 'env' | 'console' | 'none';
+}
+
+export interface AdminOtpGatewayStatus {
+  email: {
+    configured: boolean;
+    provider: 'resend' | 'smtp' | 'none';
+    source: 'env' | 'console' | 'none';
+    smtpHost: string;
+    smtpPort: number;
+    smtpUser: string;
+    smtpFrom: string;
+    hasSmtpPass: boolean;
+    smtpPassMasked: string;
+    hasResendKey: boolean;
+    resendKeyMasked: string;
+  };
+  phone: {
+    configured: boolean;
+    provider: 'fonnte' | 'twilio' | 'none';
+    source: 'env' | 'console' | 'none';
+    hasFonnteToken: boolean;
+    fonnteTokenMasked: string;
+    hasTwilio: boolean;
+  };
+  isServerlessTmp: boolean;
+}
+
+interface ResolvedGatewayConfig {
+  smtpHost: string;
+  smtpPort: number;
+  smtpUser: string;
+  smtpPass: string;
+  smtpFrom: string;
+  resendApiKey: string;
+  fonnteToken: string;
+  twilioSid: string;
+  twilioAuthToken: string;
+  twilioFrom: string;
+  emailSource: 'env' | 'console' | 'none';
+  phoneSource: 'env' | 'console' | 'none';
 }
 
 function escapeHtml(raw: string): string {
@@ -19,36 +62,205 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;');
 }
 
-export function getMailerStatus(): MailerStatus {
-  const resendKey = process.env.RESEND_API_KEY?.trim();
-  const smtpUser = process.env.SMTP_USER?.trim();
-  const smtpPass = process.env.SMTP_PASS?.trim();
-  const smtpFrom = process.env.SMTP_FROM?.trim();
+function maskSecret(val: string): string {
+  const s = val.trim();
+  if (!s) return '';
+  if (s.length <= 4) return '••••';
+  return `${'•'.repeat(Math.min(12, Math.max(4, s.length - 4)))}${s.slice(-4)}`;
+}
 
-  if (resendKey && smtpFrom) {
-    return { configured: true, provider: 'resend' };
+function isDisallowedSmtpHost(host: string): boolean {
+  const h = host.trim().toLowerCase();
+  if (!h) return true;
+  if (
+    h === 'localhost' ||
+    h === '::1' ||
+    h === '[::1]' ||
+    h.endsWith('.local') ||
+    h.endsWith('.internal')
+  ) {
+    return true;
   }
-  if (smtpUser && smtpPass) {
-    return { configured: true, provider: 'smtp' };
+  if (/^(127\.|10\.|192\.168\.|169\.254\.|0\.0\.0\.0)/.test(h)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(h)) return true;
+  return !/^[a-z0-9.-]{3,120}$/.test(h) || !h.includes('.');
+}
+
+function resolveGatewayConfig(): ResolvedGatewayConfig {
+  const envSmtpHost = process.env.SMTP_HOST?.trim() || '';
+  const envSmtpPort = process.env.SMTP_PORT?.trim() || '';
+  const envSmtpUser = process.env.SMTP_USER?.trim() || '';
+  const envSmtpPass = process.env.SMTP_PASS?.replace(/\s+/g, '').trim() || '';
+  const envSmtpFrom = process.env.SMTP_FROM?.trim() || '';
+  const envResendKey = process.env.RESEND_API_KEY?.trim() || '';
+
+  const envFonnteToken = process.env.FONNTE_TOKEN?.trim() || '';
+  const envTwilioSid = process.env.TWILIO_ACCOUNT_SID?.trim() || '';
+  const envTwilioToken = process.env.TWILIO_AUTH_TOKEN?.trim() || '';
+  const envTwilioFrom = process.env.TWILIO_FROM?.trim() || '';
+
+  const dbSmtpHost = getSiteSetting('otp_smtp_host').trim();
+  const dbSmtpPort = getSiteSetting('otp_smtp_port').trim();
+  const dbSmtpUser = getSiteSetting('otp_smtp_user').trim();
+  const dbSmtpPass = getSiteSetting('otp_smtp_pass').replace(/\s+/g, '').trim();
+  const dbSmtpFrom = getSiteSetting('otp_smtp_from').trim();
+  const dbResendKey = getSiteSetting('otp_resend_api_key').trim();
+  const dbFonnteToken = getSiteSetting('otp_fonnte_token').trim();
+
+  const smtpHostRaw = envSmtpHost || dbSmtpHost || 'smtp.gmail.com';
+  const smtpHost = isDisallowedSmtpHost(smtpHostRaw) ? 'smtp.gmail.com' : smtpHostRaw;
+  const parsedPort = Number(envSmtpPort || dbSmtpPort || 465);
+  const smtpPort = Number.isFinite(parsedPort) && parsedPort >= 1 && parsedPort <= 65535 ? parsedPort : 465;
+
+  const smtpUser = envSmtpUser || dbSmtpUser;
+  const smtpPass = envSmtpPass || dbSmtpPass;
+  const smtpFrom = envSmtpFrom || dbSmtpFrom;
+  const resendApiKey = envResendKey || dbResendKey;
+  const fonnteToken = envFonnteToken || dbFonnteToken;
+
+  const hasEnvEmail = Boolean(envResendKey || (envSmtpUser && envSmtpPass));
+  const hasConsoleEmail = Boolean(dbResendKey || (dbSmtpUser && dbSmtpPass));
+  const emailSource: 'env' | 'console' | 'none' = hasEnvEmail
+    ? 'env'
+    : hasConsoleEmail
+      ? 'console'
+      : 'none';
+
+  const hasEnvTwilio = Boolean(envTwilioSid && envTwilioToken && envTwilioFrom);
+  const hasEnvPhone = Boolean(envFonnteToken || hasEnvTwilio);
+  const hasConsolePhone = Boolean(dbFonnteToken);
+  const phoneSource: 'env' | 'console' | 'none' = hasEnvPhone
+    ? 'env'
+    : hasConsolePhone
+      ? 'console'
+      : 'none';
+
+  return {
+    smtpHost,
+    smtpPort,
+    smtpUser,
+    smtpPass,
+    smtpFrom,
+    resendApiKey,
+    fonnteToken,
+    twilioSid: envTwilioSid,
+    twilioAuthToken: envTwilioToken,
+    twilioFrom: envTwilioFrom,
+    emailSource,
+    phoneSource,
+  };
+}
+
+export function getMailerStatus(): MailerStatus {
+  const cfg = resolveGatewayConfig();
+  if (cfg.resendApiKey && cfg.smtpFrom) {
+    return { configured: true, provider: 'resend', source: cfg.emailSource };
   }
-  if (resendKey) {
-    return { configured: true, provider: 'resend' };
+  if (cfg.smtpUser && cfg.smtpPass) {
+    return { configured: true, provider: 'smtp', source: cfg.emailSource };
   }
-  return { configured: false, provider: 'none' };
+  if (cfg.resendApiKey) {
+    return { configured: true, provider: 'resend', source: cfg.emailSource };
+  }
+  return { configured: false, provider: 'none', source: 'none' };
 }
 
 export function getPhoneMailerStatus(): PhoneMailerStatus {
-  if (process.env.FONNTE_TOKEN?.trim()) {
-    return { configured: true, provider: 'fonnte' };
+  const cfg = resolveGatewayConfig();
+  if (cfg.fonnteToken) {
+    return { configured: true, provider: 'fonnte', source: cfg.phoneSource };
   }
-  if (
-    process.env.TWILIO_ACCOUNT_SID?.trim() &&
-    process.env.TWILIO_AUTH_TOKEN?.trim() &&
-    process.env.TWILIO_FROM?.trim()
-  ) {
-    return { configured: true, provider: 'twilio' };
+  if (cfg.twilioSid && cfg.twilioAuthToken && cfg.twilioFrom) {
+    return { configured: true, provider: 'twilio', source: cfg.phoneSource };
   }
-  return { configured: false, provider: 'none' };
+  return { configured: false, provider: 'none', source: 'none' };
+}
+
+export function getAdminOtpGatewayStatus(): AdminOtpGatewayStatus {
+  const cfg = resolveGatewayConfig();
+  const emailStatus = getMailerStatus();
+  const phoneStatus = getPhoneMailerStatus();
+
+  return {
+    email: {
+      configured: emailStatus.configured,
+      provider: emailStatus.provider,
+      source: emailStatus.source,
+      smtpHost: cfg.smtpHost,
+      smtpPort: cfg.smtpPort,
+      smtpUser: cfg.smtpUser,
+      smtpFrom: cfg.smtpFrom,
+      hasSmtpPass: Boolean(cfg.smtpPass),
+      smtpPassMasked: maskSecret(cfg.smtpPass),
+      hasResendKey: Boolean(cfg.resendApiKey),
+      resendKeyMasked: maskSecret(cfg.resendApiKey),
+    },
+    phone: {
+      configured: phoneStatus.configured,
+      provider: phoneStatus.provider,
+      source: phoneStatus.source,
+      hasFonnteToken: Boolean(cfg.fonnteToken),
+      fonnteTokenMasked: maskSecret(cfg.fonnteToken),
+      hasTwilio: Boolean(cfg.twilioSid && cfg.twilioAuthToken && cfg.twilioFrom),
+    },
+    isServerlessTmp: Boolean(process.env.VERCEL),
+  };
+}
+
+export function saveOtpGatewaySettings(
+  body: Record<string, unknown>
+): { ok: true; status: AdminOtpGatewayStatus } | { ok: false; error: string } {
+  if (typeof body.smtpHost === 'string') {
+    const host = body.smtpHost.trim().toLowerCase();
+    if (host && isDisallowedSmtpHost(host)) {
+      return {
+        ok: false,
+        error: 'Host SMTP tidak valid. Gunakan domain mail publik seperti smtp.gmail.com.',
+      };
+    }
+    setSiteSetting('otp_smtp_host', host || 'smtp.gmail.com');
+  }
+
+  if (body.smtpPort !== undefined) {
+    const port = Math.floor(Number(body.smtpPort));
+    if (!Number.isFinite(port) || port < 1 || port > 65535) {
+      return { ok: false, error: 'Port SMTP harus antara 1 dan 65535 (contoh: 465 atau 587).' };
+    }
+    setSiteSetting('otp_smtp_port', String(port));
+  }
+
+  if (typeof body.smtpUser === 'string') {
+    const user = body.smtpUser.trim().slice(0, 120);
+    if (user && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user)) {
+      return { ok: false, error: 'Format SMTP_USER harus berupa alamat email yang valid.' };
+    }
+    setSiteSetting('otp_smtp_user', user);
+  }
+
+  if (body.clearSmtpPass === true) {
+    setSiteSetting('otp_smtp_pass', '');
+  } else if (typeof body.smtpPass === 'string' && body.smtpPass.trim()) {
+    const cleanPass = body.smtpPass.replace(/\s+/g, '').trim().slice(0, 160);
+    setSiteSetting('otp_smtp_pass', cleanPass);
+  }
+
+  if (typeof body.smtpFrom === 'string') {
+    setSiteSetting('otp_smtp_from', body.smtpFrom.replace(/[\r\n]/g, '').trim().slice(0, 160));
+  }
+
+  if (body.clearResendApiKey === true) {
+    setSiteSetting('otp_resend_api_key', '');
+  } else if (typeof body.resendApiKey === 'string' && body.resendApiKey.trim()) {
+    setSiteSetting('otp_resend_api_key', body.resendApiKey.trim().slice(0, 200));
+  }
+
+  if (body.clearFonnteToken === true) {
+    setSiteSetting('otp_fonnte_token', '');
+  } else if (typeof body.fonnteToken === 'string' && body.fonnteToken.trim()) {
+    setSiteSetting('otp_fonnte_token', body.fonnteToken.trim().slice(0, 240));
+  }
+
+  return { ok: true, status: getAdminOtpGatewayStatus() };
 }
 
 export async function sendPhoneOtp(input: {
@@ -61,12 +273,13 @@ export async function sendPhoneOtp(input: {
   | { ok: false; code: 'PHONE_GATEWAY_NOT_CONFIGURED' | 'SEND_FAILED'; error: string }
 > {
   const status = getPhoneMailerStatus();
+  const cfg = resolveGatewayConfig();
   if (!status.configured) {
     return {
       ok: false,
       code: 'PHONE_GATEWAY_NOT_CONFIGURED',
       error:
-        'Pengiriman OTP WhatsApp belum aktif di server. Tambahkan variabel lingkungan FONNTE_TOKEN (atau TWILIO_*) pada pengaturan server / Vercel.',
+        'Pengiriman OTP WhatsApp belum aktif di server. Tambahkan FONNTE_TOKEN pada Konsol Pengelola atau pengaturan Secrets/Vercel.',
     };
   }
 
@@ -74,7 +287,7 @@ export async function sendPhoneOtp(input: {
   const msg = `Halo ${input.name || 'Pengguna'}, kode OTP ${actionText} mathripay.grafika Anda: ${input.code}. Berlaku 10 menit. Jangan bagikan kode ini kepada siapa pun.`;
 
   if (status.provider === 'fonnte') {
-    const token = process.env.FONNTE_TOKEN!.trim();
+    const token = cfg.fonnteToken;
     const targetDigits = input.toPhone.replace(/^\+/, '');
     try {
       const resp = await fetch('https://api.fonnte.com/send', {
@@ -97,7 +310,7 @@ export async function sendPhoneOtp(input: {
           code: 'SEND_FAILED',
           error: result?.reason
             ? `Gagal mengirim OTP WhatsApp (${result.reason}).`
-            : 'Gagal mengirim OTP WhatsApp. Periksa nomor tujuan atau koneksi perangkat Fonnte.',
+            : 'Gagal mengirim OTP WhatsApp. Periksa nomor tujuan atau status perangkat Fonnte.',
         };
       }
       return { ok: true, provider: 'fonnte' };
@@ -111,9 +324,9 @@ export async function sendPhoneOtp(input: {
     }
   }
 
-  const sid = process.env.TWILIO_ACCOUNT_SID!.trim();
-  const authToken = process.env.TWILIO_AUTH_TOKEN!.trim();
-  const fromNumber = process.env.TWILIO_FROM!.trim();
+  const sid = cfg.twilioSid;
+  const authToken = cfg.twilioAuthToken;
+  const fromNumber = cfg.twilioFrom;
   try {
     const basic = Buffer.from(`${sid}:${authToken}`).toString('base64');
     const resp = await fetch(
@@ -155,8 +368,12 @@ export async function sendOtpEmail(input: {
   name: string;
   code: string;
   purpose: 'signup' | 'verify_email' | 'login';
-}): Promise<{ ok: true; provider: 'resend' | 'smtp' } | { ok: false; code: 'MAILER_NOT_CONFIGURED' | 'SEND_FAILED'; error: string }> {
+}): Promise<
+  | { ok: true; provider: 'resend' | 'smtp' }
+  | { ok: false; code: 'MAILER_NOT_CONFIGURED' | 'SEND_FAILED'; error: string }
+> {
   const status = getMailerStatus();
+  const cfg = resolveGatewayConfig();
   if (!status.configured) {
     return {
       ok: false,
@@ -204,8 +421,8 @@ export async function sendOtpEmail(input: {
   `;
 
   if (status.provider === 'resend') {
-    const apiKey = process.env.RESEND_API_KEY!.trim();
-    const fromAddr = process.env.SMTP_FROM?.trim() || 'mathripay.grafika <onboarding@resend.dev>';
+    const apiKey = cfg.resendApiKey;
+    const fromAddr = cfg.smtpFrom || 'mathripay.grafika <onboarding@resend.dev>';
     try {
       const resp = await fetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -228,7 +445,7 @@ export async function sendOtpEmail(input: {
           ok: false,
           code: 'SEND_FAILED',
           error:
-            resp.status === 403 && !process.env.SMTP_FROM?.trim()
+            resp.status === 403 && !cfg.smtpFrom
               ? 'Resend mode uji tidak bisa mengirim ke email pendaftar lain. Verifikasi domain di Resend (SMTP_FROM) atau gunakan Gmail SMTP (SMTP_USER & SMTP_PASS).'
               : 'Gagal mengirim email OTP. Pastikan konfigurasi email pengirim valid.',
         };
@@ -245,20 +462,16 @@ export async function sendOtpEmail(input: {
   }
 
   // Nodemailer SMTP (Gmail SMTP or custom SMTP)
-  const smtpHost = process.env.SMTP_HOST?.trim() || 'smtp.gmail.com';
-  const smtpPort = Number(process.env.SMTP_PORT || 465);
-  const smtpUser = process.env.SMTP_USER!.trim();
-  const smtpPass = process.env.SMTP_PASS!.trim();
-  const fromAddr = process.env.SMTP_FROM?.trim() || `mathripay.grafika <${smtpUser}>`;
+  const fromAddr = cfg.smtpFrom || `mathripay.grafika <${cfg.smtpUser}>`;
 
   try {
     const transporter = nodemailer.createTransport({
-      host: smtpHost,
-      port: Number.isFinite(smtpPort) ? smtpPort : 465,
-      secure: smtpPort === 465,
+      host: cfg.smtpHost,
+      port: cfg.smtpPort,
+      secure: cfg.smtpPort === 465,
       auth: {
-        user: smtpUser,
-        pass: smtpPass,
+        user: cfg.smtpUser,
+        pass: cfg.smtpPass,
       },
     });
     await transporter.sendMail({
@@ -274,7 +487,7 @@ export async function sendOtpEmail(input: {
     return {
       ok: false,
       code: 'SEND_FAILED',
-      error: 'Gagal mengirim kode OTP melalui SMTP email. Periksa kredensial SMTP/App Password.',
+      error: 'Gagal mengirim kode OTP melalui SMTP email. Periksa SMTP_USER & App Password Gmail 16-digit.',
     };
   }
 }

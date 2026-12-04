@@ -39,6 +39,7 @@ import { auth, db, handleFirestoreError, OperationType } from '../firebase';
 import { useAuth } from '../lib/auth';
 import { getVisitorSessionId } from '../components/VisitorTracker';
 import OwnerMonetizationPanel from '../components/OwnerMonetizationPanel';
+import OwnerOtpGatewayPanel from '../components/OwnerOtpGatewayPanel';
 
 interface VisitRecord {
   id: string;
@@ -1806,8 +1807,10 @@ export default function VisitorsPage() {
           downloadProtectedFile={downloadProtectedFile}
         />
       ) : (
-        /* Tab 3: Kelola Web, SEO Google & Panduan Database */
+        /* Tab 3: Kelola Web, OTP Gateway, SEO Google & Panduan Database */
         <div className="min-w-0 space-y-6">
+          <OwnerOtpGatewayPanel getOwnerHeaders={getOwnerHeaders} />
+
           {/* Google Search Hosting & Indexing Console */}
           <section className="min-w-0 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-6 space-y-5 sm:space-y-6">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border)] pb-4">

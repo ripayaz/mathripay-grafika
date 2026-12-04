@@ -291,7 +291,10 @@ export default function Progress() {
             </label>
             <input
               type="text"
+              name="manual_verify_otp"
               inputMode="numeric"
+              autoComplete="off"
+              data-lpignore="true"
               maxLength={6}
               required
               value={verifyOtpCode}

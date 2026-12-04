@@ -22,7 +22,7 @@ import { useProgress } from '../lib/progress';
 import { evaluatePasswordRules, getPasswordValidationError } from '../lib/passwordPolicy';
 
 type SignupChannel = 'email' | 'phone';
-type VerifyStep = 'form' | 'verify_email' | 'verify_phone';
+type VerifyStep = 'form' | 'verify_email' | 'verify_email_link' | 'verify_phone';
 
 const ROLE_OPTIONS = [
   'Pelajar SMA',
@@ -41,6 +41,7 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     loginWithGoogle,
     requestSignupOtp,
     verifySignupOtp,
+    confirmSignupEmailLink,
     requestPhoneOtp,
     verifyPhoneOtp,
   } = useAuth();
@@ -63,10 +64,10 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
   const [signupPassword, setSignupPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
-  // OTP state
+  // OTP & email verification state
   const [otpCode, setOtpCode] = useState('');
   const [otpToken, setOtpToken] = useState<string | undefined>(undefined);
-  const [instantOtp, setInstantOtp] = useState<string | null>(null);
+  const [verificationToken, setVerificationToken] = useState<string | undefined>(undefined);
   const [showPass, setShowPass] = useState(false);
   const [showConfirmPass, setShowConfirmPass] = useState(false);
 
@@ -84,7 +85,7 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     setStep('form');
     setOtpCode('');
     setOtpToken(undefined);
-    setInstantOtp(null);
+    setVerificationToken(undefined);
     setError(null);
     setErrorCode(null);
     setNotice(null);
@@ -136,7 +137,6 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     setMode(nextMode);
     setStep('form');
     setOtpCode('');
-    setInstantOtp(null);
     clearFeedback();
   };
 
@@ -144,7 +144,6 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     setSignupChannel(next);
     setStep('form');
     setOtpCode('');
-    setInstantOtp(null);
     clearFeedback();
   };
 
@@ -262,15 +261,23 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
           setError(res.error || 'Gagal mengirim kode verifikasi email.');
           return;
         }
-        setStep('verify_email');
-        setResendCooldown(45);
-        setOtpToken(res.otpToken);
-        setInstantOtp(res.otpCode || null);
-        setNotice(
-          res.otpCode
-            ? `Kode OTP 6 digit untuk ${email.trim().toLowerCase()} siap digunakan. Masukkan kode di bawah untuk menyelesaikan pendaftaran.`
-            : `Kode OTP 6 digit telah dikirim ke email ${email.trim().toLowerCase()}. Periksa kotak masuk atau folder Spam Anda.`
-        );
+        if (res.deliveryMode === 'firebase_link') {
+          setOtpCode('');
+          setStep('verify_email_link');
+          setResendCooldown(45);
+          setVerificationToken(res.verificationToken);
+          setNotice(
+            `Email verifikasi resmi telah dikirim ke ${email.trim().toLowerCase()}. Buka kotak masuk atau folder Spam Anda, klik tautannya, lalu ketuk tombol konfirmasi di bawah.`
+          );
+        } else {
+          setOtpCode('');
+          setStep('verify_email');
+          setResendCooldown(45);
+          setOtpToken(res.otpToken);
+          setNotice(
+            `Kode OTP 6 digit telah dikirim ke email ${email.trim().toLowerCase()}. Periksa kotak masuk atau folder Spam Anda.`
+          );
+        }
       } else {
         const res = await requestPhoneOtp({
           mode: 'signup',
@@ -285,17 +292,34 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
           return;
         }
         setVerifiedPhone(res.phone || phone);
+        setOtpCode('');
         setStep('verify_phone');
         setResendCooldown(45);
         setOtpToken(res.otpToken);
-        setInstantOtp(res.otpCode || null);
         setNotice(
-          res.otpCode
-            ? `Kode OTP 6 digit untuk nomor ${res.phone || phone} siap digunakan. Masukkan kode di bawah untuk menyelesaikan pendaftaran.`
-            : res.deliveryMode === 'whatsapp'
-              ? `Kode OTP 6 digit telah dikirim ke WhatsApp ${res.phone || phone}.`
-              : `Kode OTP 6 digit telah dikirim via SMS ke ${res.phone || phone}.`
+          res.deliveryMode === 'whatsapp'
+            ? `Kode OTP 6 digit telah dikirim ke WhatsApp ${res.phone || phone}.`
+            : `Kode OTP 6 digit telah dikirim via SMS ke ${res.phone || phone}.`
         );
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmEmailLink = async () => {
+    setError(null);
+    setErrorCode(null);
+    setSubmitting(true);
+    try {
+      const res = await confirmSignupEmailLink({
+        email,
+        verificationToken,
+        initialProgress: currentProgressSnapshot(),
+      });
+      if (!res.ok) {
+        setErrorCode(res.code || null);
+        setError(res.error || 'Email belum terverifikasi. Klik tautan verifikasi di email Anda terlebih dahulu.');
       }
     } finally {
       setSubmitting(false);
@@ -349,9 +373,10 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     errorCode === 'EMAIL_NOT_REGISTERED' || errorCode === 'PHONE_NOT_REGISTERED';
   const isAlreadyRegistered =
     errorCode === 'EMAIL_EXISTS' || errorCode === 'PHONE_EXISTS';
+  const isPhoneGatewayUnset = errorCode === 'PHONE_GATEWAY_NOT_CONFIGURED';
 
   const pageTitle =
-    step === 'verify_email'
+    step === 'verify_email' || step === 'verify_email_link'
       ? 'Verifikasi Email'
       : step === 'verify_phone'
         ? 'Verifikasi No. Telepon'
@@ -360,13 +385,15 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
           : 'Daftar Akun Baru';
 
   const pageSubtitle =
-    step === 'verify_email'
-      ? `Masukkan kode 6 digit yang dikirim ke ${email.trim().toLowerCase()}`
-      : step === 'verify_phone'
-        ? `Masukkan kode 6 digit yang dikirim ke ${verifiedPhone || phone}`
-        : mode === 'login'
-          ? 'Masuk menggunakan Email atau No. Telepon terdaftar beserta kata sandi Anda.'
-          : 'Isi data akun lalu verifikasi dengan kode 6 digit via Email atau No. Telepon.';
+    step === 'verify_email_link'
+      ? `Tautan verifikasi dikirim ke ${email.trim().toLowerCase()}`
+      : step === 'verify_email'
+        ? `Masukkan kode 6 digit yang dikirim ke ${email.trim().toLowerCase()}`
+        : step === 'verify_phone'
+          ? `Masukkan kode 6 digit yang dikirim ke ${verifiedPhone || phone}`
+          : mode === 'login'
+            ? 'Masuk menggunakan Email atau No. Telepon terdaftar beserta kata sandi Anda.'
+            : 'Isi data akun lalu verifikasi lewat Email atau No. Telepon Anda.';
 
   return (
     <div className="min-w-0 py-8 sm:py-12 lg:py-14">
@@ -458,6 +485,17 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                 className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:border-[var(--accent)]"
               >
                 Masuk ke Akun Ini
+                <ArrowRight size={14} />
+              </button>
+            )}
+
+            {isPhoneGatewayUnset && (
+              <button
+                type="button"
+                onClick={() => switchSignupChannel('email')}
+                className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:opacity-90"
+              >
+                Gunakan Verifikasi Email Sekarang
                 <ArrowRight size={14} />
               </button>
             )}
@@ -908,9 +946,9 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                 className="min-h-[44px] flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-fg)] transition-opacity hover:opacity-90 disabled:opacity-60"
               >
                 {submitting
-                  ? 'Mengirim Kode OTP...'
+                  ? 'Mengirim Verifikasi...'
                   : signupChannel === 'email'
-                    ? 'Kirim Kode OTP ke Email'
+                    ? 'Kirim Verifikasi ke Email'
                     : 'Kirim Kode OTP ke WhatsApp'}
                 <ArrowRight size={15} />
               </button>
@@ -965,41 +1003,61 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
           </div>
         )}
 
-        {/* OTP VERIFICATION STEP (EMAIL OR PHONE SIGNUP) */}
-        {step !== 'form' && (
-          <form noValidate onSubmit={handleVerifySignupCode} className="space-y-4">
-            {instantOtp && (
-              <div
-                data-testid="auth-instant-otp"
-                className="rounded-xl border border-[var(--accent)]/35 bg-[var(--accent-soft)]/50 px-4 py-3.5 space-y-2.5"
+        {/* FIREBASE EMAIL LINK VERIFICATION STEP */}
+        {step === 'verify_email_link' && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-subtle)] p-4 space-y-2 text-xs leading-relaxed text-[var(--ink)]">
+              <div className="font-semibold text-[var(--ink)]">Langkah Verifikasi:</div>
+              <ol className="list-decimal pl-4 space-y-1 text-[var(--muted)]">
+                <li>
+                  Buka aplikasi email Anda (<span className="font-semibold text-[var(--ink)]">{email.trim().toLowerCase()}</span>) dan periksa folder <strong>Kotak Masuk</strong> atau <strong>Spam</strong>.
+                </li>
+                <li>Klik tautan verifikasi yang baru saja dikirim ke email Anda.</li>
+                <li>Kembali ke halaman ini lalu ketuk tombol di bawah untuk mengaktifkan akun &amp; masuk.</li>
+              </ol>
+            </div>
+
+            <button
+              type="button"
+              data-testid="auth-confirm-email-link-btn"
+              disabled={submitting}
+              onClick={() => void handleConfirmEmailLink()}
+              className="min-h-[44px] flex w-full items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-4 py-2.5 text-sm font-semibold text-[var(--accent-fg)] transition-opacity hover:opacity-90 disabled:opacity-60"
+            >
+              {submitting ? 'Memeriksa Verifikasi...' : 'Saya Sudah Klik Tautan & Buat Akun'}
+              <ArrowRight size={15} />
+            </button>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+              <button
+                type="button"
+                disabled={submitting || resendCooldown > 0}
+                onClick={() => void handleSendSignupVerification()}
+                className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent)] hover:underline disabled:opacity-50 disabled:no-underline"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-[var(--ink)]">
-                    Kode Verifikasi OTP Anda
-                  </span>
-                  <button
-                    type="button"
-                    data-testid="auth-autofill-otp-btn"
-                    onClick={() => {
-                      setOtpCode(instantOtp);
-                      clearFieldError('otpCode');
-                    }}
-                    className="inline-flex min-h-[30px] items-center rounded-md bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-fg)] hover:opacity-90"
-                  >
-                    Isi Otomatis
-                  </button>
-                </div>
-                <div
-                  data-testid="auth-instant-otp-code"
-                  className="rounded-lg border border-[var(--border)] bg-[var(--bg)] py-2 text-center font-mono text-2xl font-extrabold tracking-[0.35em] text-[var(--ink)] select-all"
-                >
-                  {instantOtp}
-                </div>
-                <p className="text-[11px] leading-relaxed text-[var(--muted)]">
-                  Masukkan 6 digit kode di atas ke kolom verifikasi untuk mengaktifkan akun Anda.
-                </p>
-              </div>
-            )}
+                <RefreshCw size={12} />
+                {resendCooldown > 0 ? `Kirim ulang (${resendCooldown}s)` : 'Kirim ulang email'}
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => {
+                  setStep('form');
+                  setVerificationToken(undefined);
+                  clearFeedback();
+                }}
+                className="inline-flex items-center gap-1 font-medium text-[var(--muted)] hover:text-[var(--ink)]"
+              >
+                <ArrowLeft size={12} />
+                Ubah Email
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* OTP VERIFICATION STEP (EMAIL OR PHONE SIGNUP) */}
+        {(step === 'verify_email' || step === 'verify_phone') && (
+          <form key={step} noValidate autoComplete="off" onSubmit={handleVerifySignupCode} className="space-y-4">
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
@@ -1014,11 +1072,15 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                   className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--muted)]"
                 />
                 <input
+                  key={`${step}-input`}
                   id="auth-otp"
+                  name="manual_otp_code"
                   data-testid="auth-input-otp"
+                  data-lpignore="true"
+                  data-form-type="other"
                   type="text"
                   inputMode="numeric"
-                  autoComplete="one-time-code"
+                  autoComplete="off"
                   required
                   aria-invalid={Boolean(fieldErrors.otpCode)}
                   maxLength={6}
@@ -1067,7 +1129,6 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
                 onClick={() => {
                   setStep('form');
                   setOtpCode('');
-                  setInstantOtp(null);
                   clearFeedback();
                 }}
                 className="inline-flex items-center gap-1 font-medium text-[var(--muted)] hover:text-[var(--ink)]"

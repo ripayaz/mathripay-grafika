@@ -72,9 +72,9 @@ interface AuthContextValue {
     error?: string;
     code?: string;
     expiresInSec?: number;
-    deliveryMode?: 'email' | 'instant';
-    otpCode?: string;
+    deliveryMode?: 'email' | 'firebase_link';
     otpToken?: string;
+    verificationToken?: string;
   }>;
   verifySignupOtp: (input: {
     email: string;
@@ -82,6 +82,11 @@ interface AuthContextValue {
     otpToken?: string;
     initialProgress?: ProgressState;
   }) => Promise<{ ok: boolean; error?: string; user?: AuthUser }>;
+  confirmSignupEmailLink: (input: {
+    email: string;
+    verificationToken?: string;
+    initialProgress?: ProgressState;
+  }) => Promise<{ ok: boolean; code?: string; error?: string; user?: AuthUser }>;
   loginWithPhone: (
     phone: string,
     password: string
@@ -98,8 +103,7 @@ interface AuthContextValue {
     code?: string;
     phone?: string;
     expiresInSec?: number;
-    deliveryMode?: 'whatsapp' | 'sms' | 'instant';
-    otpCode?: string;
+    deliveryMode?: 'whatsapp' | 'sms';
     otpToken?: string;
   }>;
   verifyPhoneOtp: (input: {
@@ -113,8 +117,6 @@ interface AuthContextValue {
     ok: boolean;
     error?: string;
     expiresInSec?: number;
-    deliveryMode?: 'email' | 'instant';
-    otpCode?: string;
   }>;
   confirmEmailVerifyOtp: (code: string) => Promise<{ ok: boolean; error?: string; user?: AuthUser }>;
   logout: () => Promise<void>;
@@ -673,9 +675,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return {
         ok: true,
         expiresInSec: Number(data.expiresInSec) || 600,
-        deliveryMode: (data.deliveryMode === 'instant' ? 'instant' : 'email') as 'email' | 'instant',
-        otpCode: typeof data.otpCode === 'string' ? data.otpCode : undefined,
+        deliveryMode: (data.deliveryMode === 'firebase_link' ? 'firebase_link' : 'email') as 'email' | 'firebase_link',
         otpToken: typeof data.otpToken === 'string' ? data.otpToken : undefined,
+        verificationToken: typeof data.verificationToken === 'string' ? data.verificationToken : undefined,
       };
     } catch {
       return { ok: false, error: 'Tidak dapat terhubung ke server.' };
@@ -698,6 +700,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const data = await resp.json();
       if (!resp.ok) {
         return { ok: false, error: data.error || 'Kode verifikasi tidak valid.' };
+      }
+      if (data.token) {
+        inMemorySessionToken = String(data.token);
+      }
+      const nextUser: AuthUser = { ...data.user, provider: 'server' };
+      setUser(nextUser);
+      if (guestBookmarks.length || guestPlots.length || Object.keys(guestNotes).length) {
+        await persistWorkspace(
+          {
+            bookmarks: guestBookmarks,
+            savedPlots: guestPlots,
+            notes: guestNotes,
+          },
+          nextUser
+        );
+      }
+      return { ok: true, user: nextUser };
+    } catch {
+      return { ok: false, error: 'Tidak dapat terhubung ke server.' };
+    }
+  };
+
+  const confirmSignupEmailLink = async (input: {
+    email: string;
+    verificationToken?: string;
+    initialProgress?: ProgressState;
+  }) => {
+    try {
+      const resp = await fetch('/api/auth/signup/confirm-email-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(input),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        return {
+          ok: false,
+          code: typeof data.code === 'string' ? data.code : undefined,
+          error: data.error || 'Email belum terverifikasi.',
+        };
       }
       if (data.token) {
         inMemorySessionToken = String(data.token);
@@ -768,12 +811,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ok: true,
         phone: String(data.phone || input.phone),
         expiresInSec: Number(data.expiresInSec) || 600,
-        deliveryMode: (data.deliveryMode === 'instant'
-          ? 'instant'
-          : data.deliveryMode === 'whatsapp'
-            ? 'whatsapp'
-            : 'sms') as 'whatsapp' | 'sms' | 'instant',
-        otpCode: typeof data.otpCode === 'string' ? data.otpCode : undefined,
+        deliveryMode: (data.deliveryMode === 'whatsapp' ? 'whatsapp' : 'sms') as 'whatsapp' | 'sms',
         otpToken: typeof data.otpToken === 'string' ? data.otpToken : undefined,
       };
     } catch {
@@ -834,8 +872,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return {
         ok: true,
         expiresInSec: Number(data.expiresInSec) || 600,
-        deliveryMode: (data.deliveryMode === 'instant' ? 'instant' : 'email') as 'email' | 'instant',
-        otpCode: typeof data.otpCode === 'string' ? data.otpCode : undefined,
       };
     } catch {
       return { ok: false, error: 'Tidak dapat terhubung ke server.' };
@@ -1058,6 +1094,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loginWithGoogle,
         requestSignupOtp,
         verifySignupOtp,
+        confirmSignupEmailLink,
         loginWithPhone,
         requestPhoneOtp,
         verifyPhoneOtp,
