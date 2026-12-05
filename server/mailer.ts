@@ -110,13 +110,24 @@ function isDisallowedSmtpHost(host: string): boolean {
 export function normalizeInfobipBaseUrl(raw: string): string {
   const trimmed = cleanSecretValue(raw)
     .replace(/^https?:\/\//i, '')
-    .replace(/\/.*$/, '')
+    .replace(/[/?#].*$/, '')
+    .replace(/:\d+$/, '')
     .toLowerCase();
   if (!trimmed) return '';
   if (/^(?:[a-z0-9-]{1,64}\.)+infobip\.com$/.test(trimmed)) {
     return trimmed;
   }
+  if (/^[a-z0-9-]{3,40}\.api$/.test(trimmed)) {
+    return `${trimmed}.infobip.com`;
+  }
+  if (/^[a-z0-9-]{4,32}$/.test(trimmed) && !/^(?:localhost|127|10|172|192)$/.test(trimmed)) {
+    return `${trimmed}.api.infobip.com`;
+  }
   return '';
+}
+
+function cleanInfobipApiKey(raw: string | undefined): string {
+  return cleanSecretValue(raw).replace(/^(?:App|Bearer)\s+/i, '').trim();
 }
 
 function resolveGatewayConfig(): ResolvedGatewayConfig {
@@ -128,8 +139,11 @@ function resolveGatewayConfig(): ResolvedGatewayConfig {
   const envResendKey = cleanSecretValue(process.env.RESEND_API_KEY);
 
   const envFonnteToken = cleanSecretValue(process.env.FONNTE_TOKEN);
-  const envInfobipBaseUrl = normalizeInfobipBaseUrl(process.env.INFOBIP_BASE_URL || '');
-  const envInfobipApiKey = cleanSecretValue(process.env.INFOBIP_API_KEY);
+  const envRawInfobipBaseUrl = cleanSecretValue(
+    process.env.INFOBIP_BASE_URL || process.env.INFOBIP_URL || process.env.INFOBIP_HOST
+  );
+  const envInfobipBaseUrl = normalizeInfobipBaseUrl(envRawInfobipBaseUrl);
+  const envInfobipApiKey = cleanInfobipApiKey(process.env.INFOBIP_API_KEY);
   const envInfobipFrom = cleanSecretValue(process.env.INFOBIP_WHATSAPP_FROM).replace(/\D/g, '').slice(0, 20);
   const envInfobipTemplate = cleanSecretValue(process.env.INFOBIP_TEMPLATE_NAME).slice(0, 120);
   const envInfobipLang = cleanSecretValue(process.env.INFOBIP_TEMPLATE_LANG).slice(0, 16);
@@ -145,8 +159,9 @@ function resolveGatewayConfig(): ResolvedGatewayConfig {
   const dbSmtpFrom = cleanSecretValue(getSiteSetting('otp_smtp_from'));
   const dbResendKey = cleanSecretValue(getSiteSetting('otp_resend_api_key'));
   const dbFonnteToken = cleanSecretValue(getSiteSetting('otp_fonnte_token'));
-  const dbInfobipBaseUrl = normalizeInfobipBaseUrl(getSiteSetting('otp_infobip_base_url'));
-  const dbInfobipApiKey = cleanSecretValue(getSiteSetting('otp_infobip_api_key'));
+  const dbRawInfobipBaseUrl = cleanSecretValue(getSiteSetting('otp_infobip_base_url'));
+  const dbInfobipBaseUrl = normalizeInfobipBaseUrl(dbRawInfobipBaseUrl);
+  const dbInfobipApiKey = cleanInfobipApiKey(getSiteSetting('otp_infobip_api_key'));
   const dbInfobipFrom = cleanSecretValue(getSiteSetting('otp_infobip_from')).replace(/\D/g, '').slice(0, 20);
   const dbInfobipTemplate = cleanSecretValue(getSiteSetting('otp_infobip_template_name')).slice(0, 120);
   const dbInfobipLang = cleanSecretValue(getSiteSetting('otp_infobip_template_lang')).slice(0, 16);
@@ -162,9 +177,13 @@ function resolveGatewayConfig(): ResolvedGatewayConfig {
   const resendApiKey = envResendKey || dbResendKey;
   const fonnteToken = envFonnteToken || dbFonnteToken;
 
-  const infobipBaseUrl = envInfobipBaseUrl || dbInfobipBaseUrl;
   const infobipApiKey = envInfobipApiKey || dbInfobipApiKey;
   const infobipWhatsappFrom = envInfobipFrom || dbInfobipFrom;
+  const hasAnyRawBaseUrl = Boolean(envRawInfobipBaseUrl || dbRawInfobipBaseUrl);
+  const infobipBaseUrl =
+    envInfobipBaseUrl ||
+    dbInfobipBaseUrl ||
+    (!hasAnyRawBaseUrl && infobipApiKey && infobipWhatsappFrom ? 'api.infobip.com' : '');
   const infobipTemplateName = envInfobipTemplate || dbInfobipTemplate;
   const infobipTemplateLang = envInfobipLang || dbInfobipLang || 'en';
 
@@ -176,8 +195,8 @@ function resolveGatewayConfig(): ResolvedGatewayConfig {
       ? 'console'
       : 'none';
 
-  const hasEnvInfobip = Boolean(envInfobipBaseUrl && envInfobipApiKey && envInfobipFrom);
-  const hasConsoleInfobip = Boolean(dbInfobipBaseUrl && dbInfobipApiKey && dbInfobipFrom);
+  const hasEnvInfobip = Boolean((envInfobipBaseUrl || (!envRawInfobipBaseUrl && envInfobipApiKey && envInfobipFrom)) && envInfobipApiKey && envInfobipFrom);
+  const hasConsoleInfobip = Boolean((dbInfobipBaseUrl || (!dbRawInfobipBaseUrl && dbInfobipApiKey && dbInfobipFrom)) && dbInfobipApiKey && dbInfobipFrom);
   const hasEnvTwilio = Boolean(envTwilioSid && envTwilioToken && envTwilioFrom);
   const hasEnvPhone = Boolean(envFonnteToken || hasEnvInfobip || hasEnvTwilio);
   const hasConsolePhone = Boolean(dbFonnteToken || hasConsoleInfobip);
@@ -391,14 +410,16 @@ export async function sendPhoneOtp(input: {
   const status = getPhoneMailerStatus();
   const cfg = resolveGatewayConfig();
   if (!status.configured) {
-    const rawInfobipUrl = cleanSecretValue(process.env.INFOBIP_BASE_URL) || cleanSecretValue(getSiteSetting('otp_infobip_base_url'));
+    const rawInfobipUrl =
+      cleanSecretValue(process.env.INFOBIP_BASE_URL || process.env.INFOBIP_URL || process.env.INFOBIP_HOST) ||
+      cleanSecretValue(getSiteSetting('otp_infobip_base_url'));
     const hasAnyInfobip = Boolean(rawInfobipUrl || cfg.infobipApiKey || cfg.infobipWhatsappFrom);
     if (hasAnyInfobip) {
       const missing: string[] = [];
       if (!cfg.infobipBaseUrl) {
         missing.push(
           rawInfobipUrl
-            ? 'INFOBIP_BASE_URL (format harus *.infobip.com)'
+            ? 'INFOBIP_BASE_URL (isi host Infobip seperti xxxxx.api.infobip.com)'
             : 'INFOBIP_BASE_URL'
         );
       }
