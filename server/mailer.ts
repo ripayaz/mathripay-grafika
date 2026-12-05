@@ -127,7 +127,10 @@ export function normalizeInfobipBaseUrl(raw: string): string {
 }
 
 function cleanInfobipApiKey(raw: string | undefined): string {
-  return cleanSecretValue(raw).replace(/^(?:App|Bearer)\s+/i, '').trim();
+  return cleanSecretValue(raw)
+    .replace(/^(?:App|Bearer)\s+/i, '')
+    .replace(/\s+/g, '')
+    .trim();
 }
 
 function resolveGatewayConfig(): ResolvedGatewayConfig {
@@ -527,15 +530,26 @@ export async function sendPhoneOtp(input: {
           },
         };
 
+    const cleanKey = cleanInfobipApiKey(cfg.infobipApiKey);
+    if (!cleanKey || !/^[\x21-\x7E]+$/.test(cleanKey)) {
+      return {
+        ok: false,
+        code: 'SEND_FAILED',
+        error:
+          'Format INFOBIP_API_KEY tidak valid (pastikan hanya berisi API Key dari Infobip tanpa spasi, baris baru, atau karakter khusus).',
+      };
+    }
+
     try {
       const resp = await fetch(endpoint, {
         method: 'POST',
         headers: {
-          Authorization: `App ${cfg.infobipApiKey}`,
+          Authorization: `App ${cleanKey}`,
           'Content-Type': 'application/json',
           Accept: 'application/json',
         },
         body: JSON.stringify(requestBody),
+        signal: AbortSignal.timeout(12_000),
       });
       const result = (await resp.json().catch(() => null)) as {
         requestError?: { serviceException?: { text?: string } };
@@ -553,16 +567,24 @@ export async function sendPhoneOtp(input: {
           code: 'SEND_FAILED',
           error: errDetail
             ? `Gagal mengirim OTP WhatsApp Infobip (${errDetail}).`
-            : 'Gagal mengirim OTP WhatsApp melalui Infobip. Periksa Base URL, API Key, nomor pengirim, atau template.',
+            : `Gagal mengirim OTP WhatsApp melalui Infobip (HTTP ${resp.status}). Periksa Base URL, API Key, nomor pengirim, atau template.`,
         };
       }
       return { ok: true, provider: 'infobip' };
     } catch (err) {
-      console.error('[PhoneMailer/Infobip] Error:', err instanceof Error ? err.message : String(err));
+      const causeCode =
+        err && typeof err === 'object' && 'cause' in err && err.cause && typeof err.cause === 'object' && 'code' in err.cause
+          ? String((err.cause as { code?: unknown }).code || '')
+          : '';
+      const rawMsg = err instanceof Error ? err.message : String(err);
+      const safeReason = (causeCode || rawMsg).replace(/[^a-zA-Z0-9_ .:()-]/g, '').slice(0, 60);
+      console.error('[PhoneMailer/Infobip] Error:', rawMsg, causeCode);
       return {
         ok: false,
         code: 'SEND_FAILED',
-        error: 'Terjadi gangguan jaringan saat mengirim OTP WhatsApp Infobip.',
+        error: safeReason
+          ? `Terjadi gangguan jaringan saat mengirim OTP WhatsApp Infobip (${safeReason}).`
+          : 'Terjadi gangguan jaringan saat mengirim OTP WhatsApp Infobip.',
       };
     }
   }
