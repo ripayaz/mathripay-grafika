@@ -412,7 +412,7 @@ app.post('/api/auth/signup/request-otp', async (req, res) => {
     });
     if (!fbPrep.ok) {
       const status =
-        fbPrep.code === 'EMAIL_EXISTS'
+        fbPrep.code === 'EMAIL_EXISTS' || fbPrep.code === 'USE_GOOGLE'
           ? 409
           : fbPrep.code === 'COOLDOWN'
             ? 429
@@ -723,7 +723,7 @@ app.post('/api/auth/phone/request-otp', async (req, res) => {
     ok: true,
     phone: prep.phone,
     expiresInSec: prep.expiresInSec,
-    deliveryMode: sent.provider === 'fonnte' ? 'whatsapp' : 'sms',
+    deliveryMode: sent.provider === 'fonnte' || sent.provider === 'infobip' ? 'whatsapp' : 'sms',
     otpToken: prep.otpToken,
   });
 });

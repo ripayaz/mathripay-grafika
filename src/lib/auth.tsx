@@ -63,7 +63,7 @@ interface AuthContextValue {
   loginWithGoogle: (
     role?: string,
     initialProgress?: ProgressState
-  ) => Promise<{ ok: boolean; error?: string; user?: AuthUser }>;
+  ) => Promise<{ ok: boolean; error?: string; code?: string; user?: AuthUser }>;
   requestSignupOtp: (input: {
     name: string;
     email: string;
@@ -794,8 +794,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (msg.includes('popup-closed-by-user')) {
         return { ok: false, error: 'Jendela login Google ditutup sebelum selesai.' };
       }
-      if (msg.includes('popup-blocked')) {
-        return { ok: false, error: 'Popup diblokir browser. Izinkan popup atau gunakan masuk Email.' };
+      if (msg.includes('popup-blocked') || msg.includes('operation-not-supported-in-this-environment')) {
+        return {
+          ok: false,
+          code: 'POPUP_BLOCKED',
+          error:
+            'Popup Google diblokir oleh pratinjau aplikasi/browser. Buka halaman ini di tab browser penuh atau gunakan Via Email (Gmail).',
+        };
       }
       return { ok: false, error: 'Gagal masuk dengan Google Firebase.' };
     }

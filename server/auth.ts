@@ -667,9 +667,6 @@ export function createUser(input: {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { ok: false, error: 'Format alamat email tidak valid.' };
   }
-  if (email === 'ahmadrifai7508@gmail.com') {
-    return { ok: false, error: 'Alamat email ini tidak tersedia untuk pendaftaran kata sandi.' };
-  }
   const passwordError = getPasswordValidationError(password);
   if (passwordError) {
     return { ok: false, error: passwordError };
@@ -728,13 +725,6 @@ export function prepareSignupOtp(input: {
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { ok: false, code: 'INVALID_INPUT', error: 'Format alamat email tidak valid.' };
-  }
-  if (email === OWNER_EMAIL) {
-    return {
-      ok: false,
-      code: 'INVALID_INPUT',
-      error: 'Email pengelola menggunakan tombol Lanjutkan dengan Google.',
-    };
   }
   const passwordError = getPasswordValidationError(password);
   if (passwordError) {
@@ -945,7 +935,7 @@ export async function prepareFirebaseEmailVerification(input: {
   role?: string;
 }): Promise<
   | { ok: true; email: string; name: string; expiresInSec: number; verificationToken: string }
-  | { ok: false; code: 'INVALID_INPUT' | 'EMAIL_EXISTS' | 'COOLDOWN' | 'UNAVAILABLE'; error: string }
+  | { ok: false; code: 'INVALID_INPUT' | 'EMAIL_EXISTS' | 'USE_GOOGLE' | 'COOLDOWN' | 'UNAVAILABLE'; error: string }
 > {
   const name = input.name.trim().slice(0, 60);
   const email = input.email.trim().toLowerCase().slice(0, 120);
@@ -957,13 +947,6 @@ export async function prepareFirebaseEmailVerification(input: {
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { ok: false, code: 'INVALID_INPUT', error: 'Format alamat email tidak valid.' };
-  }
-  if (email === OWNER_EMAIL) {
-    return {
-      ok: false,
-      code: 'INVALID_INPUT',
-      error: 'Email pengelola menggunakan tombol Lanjutkan dengan Google.',
-    };
   }
   const passwordError = getPasswordValidationError(password);
   if (passwordError) {
@@ -1013,11 +996,18 @@ export async function prepareFirebaseEmailVerification(input: {
     if (signIn.ok && !signIn.emailVerified) {
       idToken = signIn.idToken;
       await firebaseUpdateDisplayMeta(apiKey, idToken, name, role, true);
-    } else {
+    } else if (signIn.ok && signIn.emailVerified) {
       return {
         ok: false,
         code: 'EMAIL_EXISTS',
-        error: 'Email tersebut sudah terdaftar. Silakan langsung masuk.',
+        error: 'Email tersebut sudah terdaftar dan terverifikasi. Silakan langsung masuk.',
+      };
+    } else {
+      return {
+        ok: false,
+        code: 'USE_GOOGLE',
+        error:
+          'Email ini sudah terhubung di Firebase (kemungkinan lewat akun Google Anda). Tekan "Lanjutkan dengan Google" di bawah untuk langsung masuk, atau gunakan email lain jika ingin daftar dengan kata sandi baru.',
       };
     }
   } else {
@@ -1285,13 +1275,6 @@ export async function authenticateUser(
   if (!email || !password) {
     return { ok: false, code: 'INVALID_INPUT', error: 'Email dan kata sandi wajib diisi.' };
   }
-  if (email === OWNER_EMAIL) {
-    return {
-      ok: false,
-      code: 'USE_GOOGLE',
-      error: 'Akun ini masuk menggunakan tombol Lanjutkan dengan Google.',
-    };
-  }
 
   const db = getDb();
   let row = db.prepare(`SELECT * FROM users WHERE email = ?`).get(email) as unknown as UserRow | undefined;
@@ -1430,13 +1413,6 @@ export function prepareEmailLoginOtp(emailInput: string):
   const email = emailInput.trim().toLowerCase().slice(0, 120);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return { ok: false, code: 'INVALID_INPUT', error: 'Format alamat email tidak valid.' };
-  }
-  if (email === OWNER_EMAIL) {
-    return {
-      ok: false,
-      code: 'USE_GOOGLE',
-      error: 'Akun ini masuk menggunakan tombol Lanjutkan dengan Google.',
-    };
   }
 
   const db = getDb();

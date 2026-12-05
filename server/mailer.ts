@@ -9,7 +9,7 @@ export interface MailerStatus {
 
 export interface PhoneMailerStatus {
   configured: boolean;
-  provider: 'fonnte' | 'twilio' | 'none';
+  provider: 'fonnte' | 'infobip' | 'twilio' | 'none';
   source: 'env' | 'console' | 'none';
 }
 
@@ -29,10 +29,17 @@ export interface AdminOtpGatewayStatus {
   };
   phone: {
     configured: boolean;
-    provider: 'fonnte' | 'twilio' | 'none';
+    provider: 'fonnte' | 'infobip' | 'twilio' | 'none';
     source: 'env' | 'console' | 'none';
     hasFonnteToken: boolean;
     fonnteTokenMasked: string;
+    hasInfobip: boolean;
+    infobipBaseUrl: string;
+    infobipWhatsappFrom: string;
+    infobipTemplateName: string;
+    infobipTemplateLang: string;
+    hasInfobipApiKey: boolean;
+    infobipApiKeyMasked: string;
     hasTwilio: boolean;
   };
   isServerlessTmp: boolean;
@@ -46,6 +53,11 @@ interface ResolvedGatewayConfig {
   smtpFrom: string;
   resendApiKey: string;
   fonnteToken: string;
+  infobipBaseUrl: string;
+  infobipApiKey: string;
+  infobipWhatsappFrom: string;
+  infobipTemplateName: string;
+  infobipTemplateLang: string;
   twilioSid: string;
   twilioAuthToken: string;
   twilioFrom: string;
@@ -86,6 +98,19 @@ function isDisallowedSmtpHost(host: string): boolean {
   return !/^[a-z0-9.-]{3,120}$/.test(h) || !h.includes('.');
 }
 
+export function normalizeInfobipBaseUrl(raw: string): string {
+  const trimmed = raw
+    .trim()
+    .replace(/^https?:\/\//i, '')
+    .replace(/\/.*$/, '')
+    .toLowerCase();
+  if (!trimmed) return '';
+  if (/^[a-z0-9-]{2,64}\.api\.infobip\.com$/.test(trimmed)) {
+    return trimmed;
+  }
+  return '';
+}
+
 function resolveGatewayConfig(): ResolvedGatewayConfig {
   const envSmtpHost = process.env.SMTP_HOST?.trim() || '';
   const envSmtpPort = process.env.SMTP_PORT?.trim() || '';
@@ -95,6 +120,12 @@ function resolveGatewayConfig(): ResolvedGatewayConfig {
   const envResendKey = process.env.RESEND_API_KEY?.trim() || '';
 
   const envFonnteToken = process.env.FONNTE_TOKEN?.trim() || '';
+  const envInfobipBaseUrl = normalizeInfobipBaseUrl(process.env.INFOBIP_BASE_URL || '');
+  const envInfobipApiKey = process.env.INFOBIP_API_KEY?.trim() || '';
+  const envInfobipFrom = (process.env.INFOBIP_WHATSAPP_FROM || '').replace(/\D/g, '').slice(0, 20);
+  const envInfobipTemplate = (process.env.INFOBIP_TEMPLATE_NAME || '').trim().slice(0, 120);
+  const envInfobipLang = (process.env.INFOBIP_TEMPLATE_LANG || '').trim().slice(0, 16);
+
   const envTwilioSid = process.env.TWILIO_ACCOUNT_SID?.trim() || '';
   const envTwilioToken = process.env.TWILIO_AUTH_TOKEN?.trim() || '';
   const envTwilioFrom = process.env.TWILIO_FROM?.trim() || '';
@@ -106,6 +137,11 @@ function resolveGatewayConfig(): ResolvedGatewayConfig {
   const dbSmtpFrom = getSiteSetting('otp_smtp_from').trim();
   const dbResendKey = getSiteSetting('otp_resend_api_key').trim();
   const dbFonnteToken = getSiteSetting('otp_fonnte_token').trim();
+  const dbInfobipBaseUrl = normalizeInfobipBaseUrl(getSiteSetting('otp_infobip_base_url'));
+  const dbInfobipApiKey = getSiteSetting('otp_infobip_api_key').trim();
+  const dbInfobipFrom = getSiteSetting('otp_infobip_from').replace(/\D/g, '').slice(0, 20);
+  const dbInfobipTemplate = getSiteSetting('otp_infobip_template_name').trim().slice(0, 120);
+  const dbInfobipLang = getSiteSetting('otp_infobip_template_lang').trim().slice(0, 16);
 
   const smtpHostRaw = envSmtpHost || dbSmtpHost || 'smtp.gmail.com';
   const smtpHost = isDisallowedSmtpHost(smtpHostRaw) ? 'smtp.gmail.com' : smtpHostRaw;
@@ -118,6 +154,12 @@ function resolveGatewayConfig(): ResolvedGatewayConfig {
   const resendApiKey = envResendKey || dbResendKey;
   const fonnteToken = envFonnteToken || dbFonnteToken;
 
+  const infobipBaseUrl = envInfobipBaseUrl || dbInfobipBaseUrl;
+  const infobipApiKey = envInfobipApiKey || dbInfobipApiKey;
+  const infobipWhatsappFrom = envInfobipFrom || dbInfobipFrom;
+  const infobipTemplateName = envInfobipTemplate || dbInfobipTemplate;
+  const infobipTemplateLang = envInfobipLang || dbInfobipLang || 'en';
+
   const hasEnvEmail = Boolean(envResendKey || (envSmtpUser && envSmtpPass));
   const hasConsoleEmail = Boolean(dbResendKey || (dbSmtpUser && dbSmtpPass));
   const emailSource: 'env' | 'console' | 'none' = hasEnvEmail
@@ -126,9 +168,11 @@ function resolveGatewayConfig(): ResolvedGatewayConfig {
       ? 'console'
       : 'none';
 
+  const hasEnvInfobip = Boolean(envInfobipBaseUrl && envInfobipApiKey && envInfobipFrom);
+  const hasConsoleInfobip = Boolean(dbInfobipBaseUrl && dbInfobipApiKey && dbInfobipFrom);
   const hasEnvTwilio = Boolean(envTwilioSid && envTwilioToken && envTwilioFrom);
-  const hasEnvPhone = Boolean(envFonnteToken || hasEnvTwilio);
-  const hasConsolePhone = Boolean(dbFonnteToken);
+  const hasEnvPhone = Boolean(envFonnteToken || hasEnvInfobip || hasEnvTwilio);
+  const hasConsolePhone = Boolean(dbFonnteToken || hasConsoleInfobip);
   const phoneSource: 'env' | 'console' | 'none' = hasEnvPhone
     ? 'env'
     : hasConsolePhone
@@ -143,6 +187,11 @@ function resolveGatewayConfig(): ResolvedGatewayConfig {
     smtpFrom,
     resendApiKey,
     fonnteToken,
+    infobipBaseUrl,
+    infobipApiKey,
+    infobipWhatsappFrom,
+    infobipTemplateName,
+    infobipTemplateLang,
     twilioSid: envTwilioSid,
     twilioAuthToken: envTwilioToken,
     twilioFrom: envTwilioFrom,
@@ -169,6 +218,9 @@ export function getPhoneMailerStatus(): PhoneMailerStatus {
   const cfg = resolveGatewayConfig();
   if (cfg.fonnteToken) {
     return { configured: true, provider: 'fonnte', source: cfg.phoneSource };
+  }
+  if (cfg.infobipBaseUrl && cfg.infobipApiKey && cfg.infobipWhatsappFrom) {
+    return { configured: true, provider: 'infobip', source: cfg.phoneSource };
   }
   if (cfg.twilioSid && cfg.twilioAuthToken && cfg.twilioFrom) {
     return { configured: true, provider: 'twilio', source: cfg.phoneSource };
@@ -201,6 +253,13 @@ export function getAdminOtpGatewayStatus(): AdminOtpGatewayStatus {
       source: phoneStatus.source,
       hasFonnteToken: Boolean(cfg.fonnteToken),
       fonnteTokenMasked: maskSecret(cfg.fonnteToken),
+      hasInfobip: Boolean(cfg.infobipBaseUrl && cfg.infobipApiKey && cfg.infobipWhatsappFrom),
+      infobipBaseUrl: cfg.infobipBaseUrl,
+      infobipWhatsappFrom: cfg.infobipWhatsappFrom,
+      infobipTemplateName: cfg.infobipTemplateName,
+      infobipTemplateLang: cfg.infobipTemplateLang,
+      hasInfobipApiKey: Boolean(cfg.infobipApiKey),
+      infobipApiKeyMasked: maskSecret(cfg.infobipApiKey),
       hasTwilio: Boolean(cfg.twilioSid && cfg.twilioAuthToken && cfg.twilioFrom),
     },
     isServerlessTmp: Boolean(process.env.VERCEL),
@@ -260,6 +319,55 @@ export function saveOtpGatewaySettings(
     setSiteSetting('otp_fonnte_token', body.fonnteToken.trim().slice(0, 240));
   }
 
+  if (typeof body.infobipBaseUrl === 'string') {
+    const rawUrl = body.infobipBaseUrl.trim();
+    if (!rawUrl) {
+      setSiteSetting('otp_infobip_base_url', '');
+    } else {
+      const normalizedHost = normalizeInfobipBaseUrl(rawUrl);
+      if (!normalizedHost) {
+        return {
+          ok: false,
+          error: 'Base URL Infobip harus berupa domain resmi *.api.infobip.com (contoh: xxxxx.api.infobip.com).',
+        };
+      }
+      setSiteSetting('otp_infobip_base_url', normalizedHost);
+    }
+  }
+
+  if (body.clearInfobipApiKey === true) {
+    setSiteSetting('otp_infobip_api_key', '');
+  } else if (typeof body.infobipApiKey === 'string' && body.infobipApiKey.trim()) {
+    setSiteSetting('otp_infobip_api_key', body.infobipApiKey.trim().slice(0, 240));
+  }
+
+  if (typeof body.infobipWhatsappFrom === 'string') {
+    const digits = body.infobipWhatsappFrom.replace(/\D/g, '').slice(0, 20);
+    if (body.infobipWhatsappFrom.trim() && (digits.length < 7 || digits.length > 16)) {
+      return {
+        ok: false,
+        error: 'Nomor pengirim WhatsApp Infobip tidak valid (gunakan format angka negara, misal 447860099299 atau 628xxx).',
+      };
+    }
+    setSiteSetting('otp_infobip_from', digits);
+  }
+
+  if (typeof body.infobipTemplateName === 'string') {
+    const cleanTpl = body.infobipTemplateName.trim().slice(0, 120);
+    if (cleanTpl && !/^[a-z0-9_]{1,120}$/.test(cleanTpl)) {
+      return {
+        ok: false,
+        error: 'Nama template Infobip hanya boleh berisi huruf kecil, angka, dan garis bawah (_).',
+      };
+    }
+    setSiteSetting('otp_infobip_template_name', cleanTpl);
+  }
+
+  if (typeof body.infobipTemplateLang === 'string') {
+    const cleanLang = body.infobipTemplateLang.trim().slice(0, 16) || 'en';
+    setSiteSetting('otp_infobip_template_lang', cleanLang);
+  }
+
   return { ok: true, status: getAdminOtpGatewayStatus() };
 }
 
@@ -269,7 +377,7 @@ export async function sendPhoneOtp(input: {
   code: string;
   purpose: 'signup' | 'login';
 }): Promise<
-  | { ok: true; provider: 'fonnte' | 'twilio' }
+  | { ok: true; provider: 'fonnte' | 'infobip' | 'twilio' }
   | { ok: false; code: 'PHONE_GATEWAY_NOT_CONFIGURED' | 'SEND_FAILED'; error: string }
 > {
   const status = getPhoneMailerStatus();
@@ -279,7 +387,7 @@ export async function sendPhoneOtp(input: {
       ok: false,
       code: 'PHONE_GATEWAY_NOT_CONFIGURED',
       error:
-        'Pengiriman OTP WhatsApp belum aktif di server. Tambahkan FONNTE_TOKEN pada Konsol Pengelola atau pengaturan Secrets/Vercel.',
+        'Pengiriman OTP WhatsApp belum aktif di server. Tambahkan FONNTE_TOKEN atau kredensial Infobip WhatsApp pada Konsol Pengelola atau pengaturan Secrets/Vercel.',
     };
   }
 
@@ -299,17 +407,22 @@ export async function sendPhoneOtp(input: {
         body: new URLSearchParams({
           target: targetDigits,
           message: msg,
-          countryCode: '62',
+          countryCode: targetDigits.startsWith('62') ? '62' : '0',
         }).toString(),
       });
-      const result = (await resp.json().catch(() => null)) as { status?: boolean; reason?: string } | null;
+      const result = (await resp.json().catch(() => null)) as {
+        status?: boolean;
+        reason?: string;
+        detail?: string;
+      } | null;
+      const failReason = result?.reason || result?.detail || '';
       if (!resp.ok || result?.status === false) {
-        console.error('[PhoneMailer/Fonnte] Failed:', resp.status, result?.reason || '');
+        console.error('[PhoneMailer/Fonnte] Failed:', resp.status, failReason);
         return {
           ok: false,
           code: 'SEND_FAILED',
-          error: result?.reason
-            ? `Gagal mengirim OTP WhatsApp (${result.reason}).`
+          error: failReason
+            ? `Gagal mengirim OTP WhatsApp (${failReason}).`
             : 'Gagal mengirim OTP WhatsApp. Periksa nomor tujuan atau status perangkat Fonnte.',
         };
       }
@@ -320,6 +433,88 @@ export async function sendPhoneOtp(input: {
         ok: false,
         code: 'SEND_FAILED',
         error: 'Terjadi gangguan jaringan saat mengirim OTP WhatsApp.',
+      };
+    }
+  }
+
+  if (status.provider === 'infobip') {
+    const safeHost = normalizeInfobipBaseUrl(cfg.infobipBaseUrl);
+    if (!safeHost) {
+      return {
+        ok: false,
+        code: 'SEND_FAILED',
+        error: 'Base URL Infobip tidak valid.',
+      };
+    }
+    const targetDigits = input.toPhone.replace(/^\+/, '');
+    const senderDigits = cfg.infobipWhatsappFrom.replace(/\D/g, '');
+    const useTemplate = Boolean(cfg.infobipTemplateName);
+    const endpoint = useTemplate
+      ? `https://${safeHost}/whatsapp/1/message/template`
+      : `https://${safeHost}/whatsapp/1/message/text`;
+
+    const requestBody = useTemplate
+      ? {
+          messages: [
+            {
+              from: senderDigits,
+              to: targetDigits,
+              content: {
+                templateName: cfg.infobipTemplateName,
+                templateData: {
+                  body: {
+                    placeholders: [input.code],
+                  },
+                },
+                language: cfg.infobipTemplateLang || 'en',
+              },
+            },
+          ],
+        }
+      : {
+          from: senderDigits,
+          to: targetDigits,
+          content: {
+            text: msg,
+          },
+        };
+
+    try {
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `App ${cfg.infobipApiKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify(requestBody),
+      });
+      const result = (await resp.json().catch(() => null)) as {
+        requestError?: { serviceException?: { text?: string } };
+        messages?: Array<{ status?: { groupName?: string; description?: string } }>;
+      } | null;
+      const msgStatus = result?.messages?.[0]?.status;
+      const isRejected = msgStatus?.groupName === 'REJECTED';
+      const errDetail =
+        result?.requestError?.serviceException?.text || (isRejected ? msgStatus?.description : '') || '';
+
+      if (!resp.ok || isRejected) {
+        console.error('[PhoneMailer/Infobip] Failed:', resp.status, errDetail);
+        return {
+          ok: false,
+          code: 'SEND_FAILED',
+          error: errDetail
+            ? `Gagal mengirim OTP WhatsApp Infobip (${errDetail}).`
+            : 'Gagal mengirim OTP WhatsApp melalui Infobip. Periksa Base URL, API Key, nomor pengirim, atau template.',
+        };
+      }
+      return { ok: true, provider: 'infobip' };
+    } catch (err) {
+      console.error('[PhoneMailer/Infobip] Error:', err instanceof Error ? err.message : String(err));
+      return {
+        ok: false,
+        code: 'SEND_FAILED',
+        error: 'Terjadi gangguan jaringan saat mengirim OTP WhatsApp Infobip.',
       };
     }
   }

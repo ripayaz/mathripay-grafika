@@ -185,7 +185,10 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
     setGoogleLoading(true);
     try {
       const res = await loginWithGoogle(role, currentProgressSnapshot());
-      if (!res.ok) setError(res.error || 'Gagal masuk dengan Google.');
+      if (!res.ok) {
+        setErrorCode(res.code || null);
+        setError(res.error || 'Gagal masuk dengan Google.');
+      }
     } finally {
       setGoogleLoading(false);
     }
@@ -515,6 +518,30 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
               </button>
             )}
 
+            {errorCode === 'USE_GOOGLE' && (
+              <button
+                type="button"
+                disabled={googleLoading || submitting}
+                onClick={() => void handleGoogleSignIn()}
+                className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-60"
+              >
+                {googleLoading ? 'Menghubungkan...' : 'Lanjutkan dengan Google Sekarang'}
+                <ArrowRight size={14} />
+              </button>
+            )}
+
+            {errorCode === 'POPUP_BLOCKED' && typeof window !== 'undefined' && (
+              <a
+                href={window.location.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)] hover:opacity-90"
+              >
+                Buka di Tab Browser Penuh
+                <ArrowRight size={14} />
+              </a>
+            )}
+
             {isPhoneGatewayUnset && (
               <button
                 type="button"
@@ -729,18 +756,29 @@ export default function AuthPage({ defaultMode }: { defaultMode: 'login' | 'sign
             </div>
 
             {signupChannel === 'phone' && gatewayStatus && !gatewayStatus.phoneConfigured && (
-              <div className="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-3.5 py-3 text-xs leading-relaxed text-[var(--ink)] space-y-2">
+              <div className="rounded-xl border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-3.5 py-3 text-xs leading-relaxed text-[var(--ink)] space-y-2.5">
                 <p>
-                  Pengiriman OTP WhatsApp (Fonnte) belum diaktifkan di server. Anda tetap dapat mendaftar langsung melalui <strong>Via Email (Gmail)</strong> dengan data yang sama.
+                  OTP WhatsApp otomatis aktif setelah token <strong>Fonnte</strong> atau <strong>Infobip WhatsApp</strong> dimasukkan di Konsol Pengelola (tidak perlu pengaturan Firebase Console). Untuk langsung daftar &amp; terverifikasi sekarang, pilih <strong>Daftar dengan Google</strong> atau <strong>Via Email (Gmail)</strong>.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => switchSignupChannel('email')}
-                  className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-fg)] hover:opacity-90"
-                >
-                  Pindah ke Verifikasi Email
-                  <ArrowRight size={13} />
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={googleLoading || submitting}
+                    onClick={() => void handleGoogleSignIn()}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-1.5 text-[11px] font-semibold text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-60"
+                  >
+                    {googleLoading ? 'Menghubungkan...' : 'Daftar dengan Google'}
+                    <ArrowRight size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => switchSignupChannel('email')}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-1.5 text-[11px] font-semibold text-[var(--ink)] hover:border-[var(--accent)]"
+                  >
+                    Pakai Via Email (Gmail)
+                    <ArrowRight size={13} />
+                  </button>
+                </div>
               </div>
             )}
 
