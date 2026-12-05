@@ -74,6 +74,15 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function cleanSecretValue(raw: string | undefined): string {
+  if (!raw) return '';
+  let s = raw.trim();
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
 function maskSecret(val: string): string {
   const s = val.trim();
   if (!s) return '';
@@ -99,49 +108,48 @@ function isDisallowedSmtpHost(host: string): boolean {
 }
 
 export function normalizeInfobipBaseUrl(raw: string): string {
-  const trimmed = raw
-    .trim()
+  const trimmed = cleanSecretValue(raw)
     .replace(/^https?:\/\//i, '')
     .replace(/\/.*$/, '')
     .toLowerCase();
   if (!trimmed) return '';
-  if (/^[a-z0-9-]{2,64}\.api\.infobip\.com$/.test(trimmed)) {
+  if (/^(?:[a-z0-9-]{1,64}\.)+infobip\.com$/.test(trimmed)) {
     return trimmed;
   }
   return '';
 }
 
 function resolveGatewayConfig(): ResolvedGatewayConfig {
-  const envSmtpHost = process.env.SMTP_HOST?.trim() || '';
-  const envSmtpPort = process.env.SMTP_PORT?.trim() || '';
-  const envSmtpUser = process.env.SMTP_USER?.trim() || '';
-  const envSmtpPass = process.env.SMTP_PASS?.replace(/\s+/g, '').trim() || '';
-  const envSmtpFrom = process.env.SMTP_FROM?.trim() || '';
-  const envResendKey = process.env.RESEND_API_KEY?.trim() || '';
+  const envSmtpHost = cleanSecretValue(process.env.SMTP_HOST);
+  const envSmtpPort = cleanSecretValue(process.env.SMTP_PORT);
+  const envSmtpUser = cleanSecretValue(process.env.SMTP_USER);
+  const envSmtpPass = cleanSecretValue(process.env.SMTP_PASS).replace(/\s+/g, '');
+  const envSmtpFrom = cleanSecretValue(process.env.SMTP_FROM);
+  const envResendKey = cleanSecretValue(process.env.RESEND_API_KEY);
 
-  const envFonnteToken = process.env.FONNTE_TOKEN?.trim() || '';
+  const envFonnteToken = cleanSecretValue(process.env.FONNTE_TOKEN);
   const envInfobipBaseUrl = normalizeInfobipBaseUrl(process.env.INFOBIP_BASE_URL || '');
-  const envInfobipApiKey = process.env.INFOBIP_API_KEY?.trim() || '';
-  const envInfobipFrom = (process.env.INFOBIP_WHATSAPP_FROM || '').replace(/\D/g, '').slice(0, 20);
-  const envInfobipTemplate = (process.env.INFOBIP_TEMPLATE_NAME || '').trim().slice(0, 120);
-  const envInfobipLang = (process.env.INFOBIP_TEMPLATE_LANG || '').trim().slice(0, 16);
+  const envInfobipApiKey = cleanSecretValue(process.env.INFOBIP_API_KEY);
+  const envInfobipFrom = cleanSecretValue(process.env.INFOBIP_WHATSAPP_FROM).replace(/\D/g, '').slice(0, 20);
+  const envInfobipTemplate = cleanSecretValue(process.env.INFOBIP_TEMPLATE_NAME).slice(0, 120);
+  const envInfobipLang = cleanSecretValue(process.env.INFOBIP_TEMPLATE_LANG).slice(0, 16);
 
-  const envTwilioSid = process.env.TWILIO_ACCOUNT_SID?.trim() || '';
-  const envTwilioToken = process.env.TWILIO_AUTH_TOKEN?.trim() || '';
-  const envTwilioFrom = process.env.TWILIO_FROM?.trim() || '';
+  const envTwilioSid = cleanSecretValue(process.env.TWILIO_ACCOUNT_SID);
+  const envTwilioToken = cleanSecretValue(process.env.TWILIO_AUTH_TOKEN);
+  const envTwilioFrom = cleanSecretValue(process.env.TWILIO_FROM);
 
-  const dbSmtpHost = getSiteSetting('otp_smtp_host').trim();
-  const dbSmtpPort = getSiteSetting('otp_smtp_port').trim();
-  const dbSmtpUser = getSiteSetting('otp_smtp_user').trim();
-  const dbSmtpPass = getSiteSetting('otp_smtp_pass').replace(/\s+/g, '').trim();
-  const dbSmtpFrom = getSiteSetting('otp_smtp_from').trim();
-  const dbResendKey = getSiteSetting('otp_resend_api_key').trim();
-  const dbFonnteToken = getSiteSetting('otp_fonnte_token').trim();
+  const dbSmtpHost = cleanSecretValue(getSiteSetting('otp_smtp_host'));
+  const dbSmtpPort = cleanSecretValue(getSiteSetting('otp_smtp_port'));
+  const dbSmtpUser = cleanSecretValue(getSiteSetting('otp_smtp_user'));
+  const dbSmtpPass = cleanSecretValue(getSiteSetting('otp_smtp_pass')).replace(/\s+/g, '');
+  const dbSmtpFrom = cleanSecretValue(getSiteSetting('otp_smtp_from'));
+  const dbResendKey = cleanSecretValue(getSiteSetting('otp_resend_api_key'));
+  const dbFonnteToken = cleanSecretValue(getSiteSetting('otp_fonnte_token'));
   const dbInfobipBaseUrl = normalizeInfobipBaseUrl(getSiteSetting('otp_infobip_base_url'));
-  const dbInfobipApiKey = getSiteSetting('otp_infobip_api_key').trim();
-  const dbInfobipFrom = getSiteSetting('otp_infobip_from').replace(/\D/g, '').slice(0, 20);
-  const dbInfobipTemplate = getSiteSetting('otp_infobip_template_name').trim().slice(0, 120);
-  const dbInfobipLang = getSiteSetting('otp_infobip_template_lang').trim().slice(0, 16);
+  const dbInfobipApiKey = cleanSecretValue(getSiteSetting('otp_infobip_api_key'));
+  const dbInfobipFrom = cleanSecretValue(getSiteSetting('otp_infobip_from')).replace(/\D/g, '').slice(0, 20);
+  const dbInfobipTemplate = cleanSecretValue(getSiteSetting('otp_infobip_template_name')).slice(0, 120);
+  const dbInfobipLang = cleanSecretValue(getSiteSetting('otp_infobip_template_lang')).slice(0, 16);
 
   const smtpHostRaw = envSmtpHost || dbSmtpHost || 'smtp.gmail.com';
   const smtpHost = isDisallowedSmtpHost(smtpHostRaw) ? 'smtp.gmail.com' : smtpHostRaw;
@@ -383,6 +391,25 @@ export async function sendPhoneOtp(input: {
   const status = getPhoneMailerStatus();
   const cfg = resolveGatewayConfig();
   if (!status.configured) {
+    const rawInfobipUrl = cleanSecretValue(process.env.INFOBIP_BASE_URL) || cleanSecretValue(getSiteSetting('otp_infobip_base_url'));
+    const hasAnyInfobip = Boolean(rawInfobipUrl || cfg.infobipApiKey || cfg.infobipWhatsappFrom);
+    if (hasAnyInfobip) {
+      const missing: string[] = [];
+      if (!cfg.infobipBaseUrl) {
+        missing.push(
+          rawInfobipUrl
+            ? 'INFOBIP_BASE_URL (format harus *.infobip.com)'
+            : 'INFOBIP_BASE_URL'
+        );
+      }
+      if (!cfg.infobipApiKey) missing.push('INFOBIP_API_KEY');
+      if (!cfg.infobipWhatsappFrom) missing.push('INFOBIP_WHATSAPP_FROM');
+      return {
+        ok: false,
+        code: 'PHONE_GATEWAY_NOT_CONFIGURED',
+        error: `Konfigurasi Infobip WhatsApp belum lengkap (${missing.join(', ')} belum terisi/valid). Lengkapi lalu Redeploy/Simpan.`,
+      };
+    }
     return {
       ok: false,
       code: 'PHONE_GATEWAY_NOT_CONFIGURED',
