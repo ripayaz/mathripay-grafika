@@ -9,7 +9,19 @@ services:
         value: production
       - key: PORT
         value: "3000"
+      - key: PUBLIC_URL
+        sync: false
       - key: GOOGLE_SITE_VERIFICATION
         sync: false
       - key: GOOGLE_HTML_FILE
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: INFOBIP_BASE_URL
+        sync: false
+      - key: INFOBIP_API_KEY
+        sync: false
+      - key: INFOBIP_WHATSAPP_FROM
         sync: false

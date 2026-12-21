@@ -2191,7 +2191,7 @@ export default function VisitorsPage() {
                           void handleCopyText(
                             seoData?.activeBaseUrl ||
                               seoData?.defaultSharedUrl ||
-                              'https://mathripay1grafika.ai.studio',
+                              'https://mathripay-grafika-c138.vercel.app',
                             'shared-url'
                           )
                         }
@@ -2204,7 +2204,7 @@ export default function VisitorsPage() {
                         href={
                           seoData?.activeBaseUrl ||
                           seoData?.defaultSharedUrl ||
-                          'https://mathripay1grafika.ai.studio'
+                          'https://mathripay-grafika-c138.vercel.app'
                         }
                         target="_blank"
                         rel="noopener noreferrer"
@@ -2217,7 +2217,7 @@ export default function VisitorsPage() {
                   <div className="break-all font-mono text-[11px] text-[var(--accent)]">
                     {seoData?.activeBaseUrl ||
                       seoData?.defaultSharedUrl ||
-                      'https://mathripay1grafika.ai.studio'}
+                      'https://mathripay-grafika-c138.vercel.app'}
                   </div>
                   <p className="text-[11px] leading-relaxed text-[var(--muted)]">
                     Gunakan URL domain publik (Vercel, Render, Cloud Run, atau Shared URL; hindari{' '}
@@ -2372,20 +2372,18 @@ export default function VisitorsPage() {
                   </div>
                   <ul className="space-y-1.5 text-[11px] leading-relaxed">
                     <li>
-                      <strong className="text-[var(--ink)]">1. AI Studio Publik (Sudah Aktif — 0 Menit):</strong>{' '}
-                      Klik <strong className="text-[var(--ink)]">Deploy</strong> di kanan atas agar perubahan terbaru live di{' '}
-                      <code className="text-[var(--accent)]">https://mathripay1grafika.ai.studio</code> (langsung HTTP 200 untuk Googlebot).
+                      <strong className="text-[var(--ink)]">1. Vercel Production (Domain Utama Aktif — Gratis):</strong>{' '}
+                      Hubungkan repo GitHub Anda ke Vercel agar perubahan terbaru live di{' '}
+                      <code className="text-[var(--accent)]">https://mathripay-grafika-c138.vercel.app</code> (langsung HTTP 200 &amp; canonical mengarah penuh ke Vercel).
                     </li>
                     <li>
-                      <strong className="text-[var(--ink)]">2. Render.com Free / Koyeb / Railway (Full SSR + API + SQLite):</strong>{' '}
-                      Hubungkan repo GitHub; file <code className="text-[var(--ink)]">render.yaml</code> &amp;{' '}
-                      <code className="text-[var(--ink)]">Dockerfile</code> sudah tersedia sehingga semua {9 + TOPICS.length} halaman SSR,{' '}
-                      <code>/sitemap.xml</code>, dan API langsung jalan gratis.
+                      <strong className="text-[var(--ink)]">2. Render.com Free / Koyeb / Railway (Alternatif Full Docker):</strong>{' '}
+                      File <code className="text-[var(--ink)]">render.yaml</code> &amp;{' '}
+                      <code className="text-[var(--ink)]">Dockerfile</code> sudah tersedia jika suatu saat ingin pindah ke server kontainer.
                     </li>
                     <li>
-                      <strong className="text-[var(--ink)]">3. Vercel / Netlify / Cloudflare Pages (Edge Gratis):</strong>{' '}
-                      File <code className="text-[var(--ink)]">vercel.json</code> &amp; <code className="text-[var(--ink)]">netlify.toml</code> sudah siap (build{' '}
-                      <code>npm run build</code> → output <code>dist</code>) dengan <code>sitemap.xml</code> &amp; <code>robots.txt</code> otomatis ikut terpublikasi.
+                      <strong className="text-[var(--ink)]">3. Domain Kustom (.com / .my.id):</strong>{' '}
+                      Tambahkan domain sendiri di Vercel (Settings → Domains) lalu isi variabel <code>PUBLIC_URL</code> agar canonical &amp; <code>sitemap.xml</code> otomatis menyesuaikan.
                     </li>
                   </ul>
 
@@ -2395,7 +2393,7 @@ export default function VisitorsPage() {
                   <ol className="list-decimal space-y-1.5 pl-4">
                     <li>
                       <strong className="text-[var(--ink)]">Pilih Alamat Publik Aktif:</strong> Pakai{' '}
-                      <code className="text-[var(--ink)]">https://mathripay1grafika.ai.studio</code> atau URL gratis Anda dari Render/Vercel/Cloud Run (hindari <code>ais-dev-...</code>).
+                      <code className="text-[var(--ink)]">https://mathripay-grafika-c138.vercel.app</code> atau domain kustom Anda (hindari <code>ais-dev-...</code> &amp; <code>*.ai.studio</code>).
                     </li>
                     <li>
                       <strong className="text-[var(--ink)]">Verifikasi di Search Console:</strong> Buka{' '}
@@ -2523,7 +2521,7 @@ export default function VisitorsPage() {
                   type="button"
                   onClick={() => {
                     const pubUrl =
-                      seoData?.defaultSharedUrl || 'https://mathripay1grafika.ai.studio';
+                      seoData?.defaultSharedUrl || 'https://mathripay-grafika-c138.vercel.app';
                     const metaVer = googleVerificationInput
                       .split(/[\s,]+/)
                       .map((t) => t.trim())
@@ -2543,7 +2541,7 @@ export default function VisitorsPage() {
 {`<title>mathripay.grafika — Studio Simulasi Matematika, Sains & Teknik</title>
 <meta name="description" content="Studio simulasi & kompendium persamaan Fisika, Mekanika Teknik, Teknik Mesin, Sipil, Industri, Kimia & Matematika dengan ${TOPICS.length} laboratorium interaktif dan ${healthInfo?.questions ?? 304} soal." />
 <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" />
-<link rel="canonical" href="${canonicalBaseUrlInput.trim() || seoData?.defaultSharedUrl || 'https://mathripay1grafika.ai.studio'}/" />${
+<link rel="canonical" href="${canonicalBaseUrlInput.trim() || seoData?.defaultSharedUrl || 'https://mathripay-grafika-c138.vercel.app'}/" />${
   googleVerificationInput
     .split(/[\s,]+/)
     .map((t) => t.trim())

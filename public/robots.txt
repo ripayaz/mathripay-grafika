@@ -57,4 +57,4 @@ Disallow: /admin
 Disallow: /akun
 Disallow: /api/
 
-Sitemap: https://mathripay1grafika.ai.studio/sitemap.xml
+Sitemap: https://mathripay-grafika-c138.vercel.app/sitemap.xml

@@ -293,7 +293,7 @@ export default function ServicesCheckoutPage() {
   const originUrl =
     typeof window !== 'undefined'
       ? window.location.origin
-      : 'https://mathripay1grafika.ai.studio';
+      : 'https://mathripay-grafika-c138.vercel.app';
 
   const dynamicPaymentUrl = useMemo(() => {
     if (activeOrder?.checkoutUrl) {

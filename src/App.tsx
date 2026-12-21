@@ -1,22 +1,23 @@
-import React from 'react';
+import React, { lazy } from 'react';
 import { MotionConfig } from 'motion/react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import ErrorBoundary from './components/ErrorBoundary';
 import Layout from './components/Layout';
 import { AuthProvider } from './lib/auth';
 import { ProgressProvider } from './lib/progress';
-import AuthPage from './pages/AuthPage';
-import CalculatorPage from './pages/CalculatorPage';
-import Formulas from './pages/Formulas';
 import Home from './pages/Home';
-import MateriPage from './pages/MateriPage';
-import MethodologyPage from './pages/MethodologyPage';
-import Plotter from './pages/Plotter';
-import Practice from './pages/Practice';
-import Progress from './pages/Progress';
-import ServicesCheckoutPage from './pages/ServicesCheckoutPage';
-import TopicPage from './pages/TopicPage';
-import VisitorsPage from './pages/VisitorsPage';
+
+const AuthPage = lazy(() => import('./pages/AuthPage'));
+const CalculatorPage = lazy(() => import('./pages/CalculatorPage'));
+const Formulas = lazy(() => import('./pages/Formulas'));
+const MateriPage = lazy(() => import('./pages/MateriPage'));
+const MethodologyPage = lazy(() => import('./pages/MethodologyPage'));
+const Plotter = lazy(() => import('./pages/Plotter'));
+const Practice = lazy(() => import('./pages/Practice'));
+const Progress = lazy(() => import('./pages/Progress'));
+const ServicesCheckoutPage = lazy(() => import('./pages/ServicesCheckoutPage'));
+const TopicPage = lazy(() => import('./pages/TopicPage'));
+const VisitorsPage = lazy(() => import('./pages/VisitorsPage'));
 
 export default function App() {
   return (

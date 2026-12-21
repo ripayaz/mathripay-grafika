@@ -206,7 +206,7 @@ export default function OwnerMonetizationPanel({
         partner: 'Nama Partner',
         description: 'Deskripsi singkat manfaat produk atau program untuk insinyur.',
         ctaLabel: 'Lihat Program',
-        url: 'https://mathripay1grafika.ai.studio',
+        url: 'https://mathripay-grafika-c138.vercel.app',
         badgeText: 'Rekomendasi',
       },
     ]);
@@ -701,7 +701,7 @@ export default function OwnerMonetizationPanel({
               <QrCodeBox
                 qrisImageUrl={qrisImageUrl}
                 qrisPayload={qrisPayload}
-                fallbackValue={donationLink || externalProLink || 'https://mathripay1grafika.ai.studio/layanan?tab=donasi'}
+                fallbackValue={donationLink || externalProLink || 'https://mathripay-grafika-c138.vercel.app/layanan?tab=donasi'}
                 merchantName={qrisMerchantName}
                 nmid={qrisNmid}
                 size={152}

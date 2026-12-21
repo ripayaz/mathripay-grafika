@@ -24,6 +24,12 @@
       ]
     },
     {
+      "source": "/(robots\\.txt|sitemap\\.xml)",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
+    },
+    {
       "source": "/assets/(.*)",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
@@ -44,6 +50,9 @@
     { "source": "/metodologi", "destination": "/api/index" },
     { "source": "/layanan", "destination": "/api/index" },
     { "source": "/progres", "destination": "/api/index" },
+    { "source": "/masuk", "destination": "/api/index" },
+    { "source": "/daftar", "destination": "/api/index" },
+    { "source": "/kelola-studio-rifai", "destination": "/api/index" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }

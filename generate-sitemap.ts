@@ -16,7 +16,7 @@ export interface ExtractedAppRoutes {
   disallowedPaths: string[];
 }
 
-export const DEFAULT_SITE_URL = 'https://mathripay1grafika.ai.studio';
+export const DEFAULT_SITE_URL = 'https://mathripay-grafika-c138.vercel.app';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

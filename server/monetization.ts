@@ -33,7 +33,7 @@ function parseAffiliatesSetting(raw: string): AffiliateItem[] {
         partner: String(x.partner || 'Partner Terkurasi').slice(0, 80),
         description: String(x.description || '').slice(0, 320),
         ctaLabel: String(x.ctaLabel || 'Kunjungi').slice(0, 40),
-        url: /^https?:\/\//i.test(String(x.url)) ? String(x.url).slice(0, 400) : 'https://mathripay1grafika.ai.studio',
+        url: /^https?:\/\//i.test(String(x.url)) ? String(x.url).slice(0, 400) : 'https://mathripay-grafika-c138.vercel.app',
         badgeText: x.badgeText ? String(x.badgeText).slice(0, 60) : undefined,
       }));
   } catch {

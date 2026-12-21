@@ -2,5 +2,12 @@ node_modules
 .git
 .data
 dist
+dist-server
+dev-dist
+.aistudio
 *.log
 .env
+.env.*
+!.env.example
+public/assets/aistudio/*.pdf
+public/assets/aistudio/Screenshot_*.png

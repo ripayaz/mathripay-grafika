@@ -1,6 +1,16 @@
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useLocation, useOutlet } from 'react-router-dom';
+
+function RouteSkeleton() {
+  return (
+    <div className="py-10 space-y-6 animate-pulse" aria-busy="true" aria-label="Memuat halaman">
+      <div className="h-8 w-56 rounded-lg bg-[var(--surface-subtle)]" />
+      <div className="h-4 w-96 max-w-full rounded bg-[var(--surface-subtle)]" />
+      <div className="h-64 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)]" />
+    </div>
+  );
+}
 
 function FrozenRoute({ outlet }: { outlet: React.ReactNode }) {
   const [captured] = useState<React.ReactNode>(() => outlet);
@@ -34,7 +44,9 @@ export default function PageTransition() {
         }}
         className="w-full min-w-0"
       >
-        <FrozenRoute outlet={outlet} />
+        <Suspense fallback={<RouteSkeleton />}>
+          <FrozenRoute outlet={outlet} />
+        </Suspense>
       </motion.div>
     </AnimatePresence>
   );

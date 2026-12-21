@@ -1,18 +1,44 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Flame, Orbit } from 'lucide-react';
-import {
-  GayaGesekStatisKinetis,
-  GerakParabola,
-  PerpindahanKalor,
-  Termodinamika,
-} from '../topics/PhysicsLabs';
-import { GetaranMekanisMesin } from '../topics/ExpandedEngLabs';
-import { PompaSentrifugalHq } from '../topics/ExpandedEng2Labs';
-import { BantalanGelindingKinematika, RodaGigiHeliksPlanet } from '../topics/BearingGearLabs';
-import { MekanismeEngkolPeluncur3D, PorosGearbox3D } from '../topics/Mech3DLabs';
-import { MekanismeCamFollower3D, TurbinAksialRotor3D } from '../topics/Mech3DAdvancedLabs';
 import { byId } from '../data/topics';
+
+const GayaGesekStatisKinetis = lazy(() =>
+  import('../topics/PhysicsLabs').then((m) => ({ default: m.GayaGesekStatisKinetis }))
+);
+const GerakParabola = lazy(() =>
+  import('../topics/PhysicsLabs').then((m) => ({ default: m.GerakParabola }))
+);
+const PerpindahanKalor = lazy(() =>
+  import('../topics/PhysicsLabs').then((m) => ({ default: m.PerpindahanKalor }))
+);
+const Termodinamika = lazy(() =>
+  import('../topics/PhysicsLabs').then((m) => ({ default: m.Termodinamika }))
+);
+const GetaranMekanisMesin = lazy(() =>
+  import('../topics/ExpandedEngLabs').then((m) => ({ default: m.GetaranMekanisMesin }))
+);
+const PompaSentrifugalHq = lazy(() =>
+  import('../topics/ExpandedEng2Labs').then((m) => ({ default: m.PompaSentrifugalHq }))
+);
+const BantalanGelindingKinematika = lazy(() =>
+  import('../topics/BearingGearLabs').then((m) => ({ default: m.BantalanGelindingKinematika }))
+);
+const RodaGigiHeliksPlanet = lazy(() =>
+  import('../topics/BearingGearLabs').then((m) => ({ default: m.RodaGigiHeliksPlanet }))
+);
+const MekanismeEngkolPeluncur3D = lazy(() =>
+  import('../topics/Mech3DLabs').then((m) => ({ default: m.MekanismeEngkolPeluncur3D }))
+);
+const PorosGearbox3D = lazy(() =>
+  import('../topics/Mech3DLabs').then((m) => ({ default: m.PorosGearbox3D }))
+);
+const MekanismeCamFollower3D = lazy(() =>
+  import('../topics/Mech3DAdvancedLabs').then((m) => ({ default: m.MekanismeCamFollower3D }))
+);
+const TurbinAksialRotor3D = lazy(() =>
+  import('../topics/Mech3DAdvancedLabs').then((m) => ({ default: m.TurbinAksialRotor3D }))
+);
 
 type SimKey =
   | 'mekanisme-engkol-peluncur-3d'
@@ -356,18 +382,24 @@ export default function MechanicsThermoSections({
           </div>
 
           <div className="min-w-0">
-            {activeSim === 'mekanisme-engkol-peluncur-3d' && <MekanismeEngkolPeluncur3D />}
-            {activeSim === 'poros-transmisi-gearbox-3d' && <PorosGearbox3D />}
-            {activeSim === 'mekanisme-cam-follower-pegas-3d' && <MekanismeCamFollower3D />}
-            {activeSim === 'turbin-aksial-rotor-3d' && <TurbinAksialRotor3D />}
-            {activeSim === 'bantalan-distribusi-beban-stribeck' && <BantalanGelindingKinematika />}
-            {activeSim === 'roda-gigi-heliks-planet' && <RodaGigiHeliksPlanet />}
-            {activeSim === 'gesekan-statis-kinetis' && <GayaGesekStatisKinetis />}
-            {activeSim === 'gerak-parabola' && <GerakParabola />}
-            {activeSim === 'perpindahan-kalor' && <PerpindahanKalor />}
-            {activeSim === 'termodinamika' && <Termodinamika />}
-            {activeSim === 'getaran-mekanis-mesin' && <GetaranMekanisMesin />}
-            {activeSim === 'pompa-sentrifugal-hq' && <PompaSentrifugalHq />}
+            <Suspense
+              fallback={
+                <div className="h-72 w-full animate-pulse rounded-xl border border-[var(--border)] bg-[var(--bg)]" />
+              }
+            >
+              {activeSim === 'mekanisme-engkol-peluncur-3d' && <MekanismeEngkolPeluncur3D />}
+              {activeSim === 'poros-transmisi-gearbox-3d' && <PorosGearbox3D />}
+              {activeSim === 'mekanisme-cam-follower-pegas-3d' && <MekanismeCamFollower3D />}
+              {activeSim === 'turbin-aksial-rotor-3d' && <TurbinAksialRotor3D />}
+              {activeSim === 'bantalan-distribusi-beban-stribeck' && <BantalanGelindingKinematika />}
+              {activeSim === 'roda-gigi-heliks-planet' && <RodaGigiHeliksPlanet />}
+              {activeSim === 'gesekan-statis-kinetis' && <GayaGesekStatisKinetis />}
+              {activeSim === 'gerak-parabola' && <GerakParabola />}
+              {activeSim === 'perpindahan-kalor' && <PerpindahanKalor />}
+              {activeSim === 'termodinamika' && <Termodinamika />}
+              {activeSim === 'getaran-mekanis-mesin' && <GetaranMekanisMesin />}
+              {activeSim === 'pompa-sentrifugal-hq' && <PompaSentrifugalHq />}
+            </Suspense>
           </div>
         </div>
       )}

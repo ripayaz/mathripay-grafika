@@ -88,10 +88,22 @@ function resolveDefaultPublicUrl(): string {
     const val = (raw || '').trim().replace(/\/+$/, '');
     if (val && /^https?:\/\//i.test(val)) return val;
   }
-  return 'https://mathripay1grafika.ai.studio';
+  return 'https://mathripay-grafika-c138.vercel.app';
 }
 
 const DEFAULT_SHARED_URL = resolveDefaultPublicUrl();
+
+function extractRequestHost(req: express.Request): string {
+  return String(req.headers['x-forwarded-host'] || req.get('host') || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+}
+
+function isLegacyAiStudioHost(req: express.Request): boolean {
+  const host = extractRequestHost(req);
+  return /(^|\.)mathripay1grafika\.ai\.studio(:\d+)?$/i.test(host);
+}
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -119,32 +131,37 @@ app.use((_req, res, next) => {
 
 function resolveBaseUrl(req: express.Request): string {
   const customCanonical = getSiteSetting('canonical_base_url').trim();
-  if (customCanonical && /^https?:\/\//i.test(customCanonical)) {
+  if (customCanonical && /^https?:\/\//i.test(customCanonical) && !/mathripay1grafika\.ai\.studio/i.test(customCanonical)) {
     return customCanonical.replace(/\/+$/, '');
   }
+  if (isLegacyAiStudioHost(req)) {
+    return DEFAULT_SHARED_URL;
+  }
   const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'https';
-  const reqHost = (req.headers['x-forwarded-host'] as string)?.split(',')[0]?.trim() || req.get('host') || '';
+  const reqHost = extractRequestHost(req);
   if (reqHost && !/^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/i.test(reqHost)) {
     return `${proto}://${reqHost}`.replace(/\/+$/, '');
   }
   const platformUrl = resolveDefaultPublicUrl();
-  if (platformUrl && platformUrl !== 'https://mathripay1grafika.ai.studio') {
+  if (platformUrl && platformUrl !== 'https://mathripay-grafika-c138.vercel.app') {
     return platformUrl;
   }
   const configured = process.env.APP_URL?.trim();
-  if (configured && /^https?:\/\//i.test(configured)) {
+  if (configured && /^https?:\/\//i.test(configured) && !/mathripay1grafika\.ai\.studio/i.test(configured)) {
     return configured.replace(/\/+$/, '');
   }
-  return `${proto}://${reqHost || `localhost:${PORT}`}`;
+  return DEFAULT_SHARED_URL;
 }
 
 app.get('/robots.txt', (req, res) => {
   const base = resolveBaseUrl(req);
+  res.setHeader('Cache-Control', 'public, max-age=3600');
   res.type('text/plain').send(generateRobotsTxt(base));
 });
 
 app.get('/sitemap.xml', (req, res) => {
   const base = resolveBaseUrl(req);
+  res.setHeader('Cache-Control', 'public, max-age=3600');
   res.type('application/xml').send(generateSitemapXml(base));
 });
 
@@ -1716,9 +1733,9 @@ app.get('/api/admin/orders/export.csv', requireOwner, (_req, res) => {
 });
 
 async function start() {
-  const distDir = path.resolve(__dirname, 'dist');
+  const distDir = resolveProjectFile('dist');
   const distIndex = path.join(distDir, 'index.html');
-  const devIndex = path.resolve(__dirname, 'index.html');
+  const devIndex = resolveProjectFile('index.html');
   const wantsDev =
     process.env.NODE_ENV !== 'production' &&
     (process.env.npm_lifecycle_event === 'dev' || !fs.existsSync(distIndex));
@@ -1801,10 +1818,18 @@ function registerSsrHtmlHandler(
       }
       const base = resolveBaseUrl(req);
       const verificationToken = resolveGoogleVerificationToken();
+      const applyLegacyDeindex = (html: string): string => {
+        if (!isLegacyAiStudioHost(req)) return html;
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+        return html.replace(
+          /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+          '<meta name="robots" content="noindex, nofollow, noarchive" />'
+        );
+      };
       if (viteServer) {
         const template = fs.readFileSync(devIndex, 'utf-8');
         const transformed = await viteServer.transformIndexHtml(req.originalUrl, template);
-        const seoHtml = injectSeoHtml(transformed, reqPath, base, verificationToken);
+        const seoHtml = applyLegacyDeindex(injectSeoHtml(transformed, reqPath, base, verificationToken));
         res
           .status(200)
           .set({
@@ -1820,7 +1845,7 @@ function registerSsrHtmlHandler(
       );
       if (templatePath) {
         const template = fs.readFileSync(templatePath, 'utf-8');
-        const seoHtml = injectSeoHtml(template, reqPath, base, verificationToken);
+        const seoHtml = applyLegacyDeindex(injectSeoHtml(template, reqPath, base, verificationToken));
         res
           .status(200)
           .set({

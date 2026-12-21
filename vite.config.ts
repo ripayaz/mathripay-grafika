@@ -80,7 +80,8 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],
-          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
+          globIgnores: ['assets/aistudio/**'],
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
@@ -141,7 +142,7 @@ export default defineConfig(() => {
               : '') ||
             (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '') ||
             (process.env.APP_URL && !/ais-dev-/i.test(process.env.APP_URL) ? process.env.APP_URL : '');
-          const baseUrl = (platformUrl || 'https://mathripay1grafika.ai.studio').trim().replace(/\/+$/, '');
+          const baseUrl = (platformUrl || 'https://mathripay-grafika-c138.vercel.app').trim().replace(/\/+$/, '');
           const { injectSeoHtml } = await import('./server/seo.ts');
           const defaults =
             'LDDLeS50PJsgBSFC9kZpTtCKP281JEOyWx2kTkUDKSg,Uduqo9z-FuS5coXj5Xbz8DSiVQRHs44rDjstMuFxZZ8,-fsphDia20UB-YOViUqbTvdvERUNGmo4LrhOUYqqiZA';
@@ -150,11 +151,9 @@ export default defineConfig(() => {
           return injectSeoHtml(html, '/', baseUrl, token);
         },
       },
-      // Copies src/assets into dist/ so root-relative URLs like
-      // "/src/assets/images/..." (e.g. generate_image output) still resolve
-      // in production builds. Do not remove.
+      // Copies src/assets into dist/ and strips unused chat-attachment uploads from dist/assets/aistudio
       {
-        name: 'copy-unbundled-src-assets',
+        name: 'optimize-dist-assets',
         apply: 'build',
         closeBundle(error?: Error): void {
           if (error) {
@@ -166,6 +165,15 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
           }
+          const distAiStudioDir = path.resolve(distDir, 'assets/aistudio');
+          if (fs.existsSync(distAiStudioDir)) {
+            const keepFiles = new Set(['IMG-20261114-WA0080_db34213e.jpg']);
+            for (const entry of fs.readdirSync(distAiStudioDir)) {
+              if (!keepFiles.has(entry)) {
+                fs.rmSync(path.join(distAiStudioDir, entry), { recursive: true, force: true });
+              }
+            }
+          }
         },
       },
     ],
@@ -175,10 +183,29 @@ export default defineConfig(() => {
       },
     },
     build: {
+      chunkSizeWarningLimit: 650,
       rollupOptions: {
         output: {
           manualChunks(id: string) {
+            if (!id.includes('node_modules/')) return;
             if (id.includes('node_modules/three/')) return 'vendor-three';
+            if (id.includes('node_modules/firebase/') || id.includes('node_modules/@firebase/')) {
+              return 'vendor-firebase';
+            }
+            if (id.includes('node_modules/motion/') || id.includes('node_modules/framer-motion/')) {
+              return 'vendor-motion';
+            }
+            if (id.includes('node_modules/lucide-react/')) return 'vendor-icons';
+            if (id.includes('node_modules/qrcode/')) return 'vendor-qr';
+            if (
+              id.includes('node_modules/react/') ||
+              id.includes('node_modules/react-dom/') ||
+              id.includes('node_modules/react-router/') ||
+              id.includes('node_modules/react-router-dom/') ||
+              id.includes('node_modules/scheduler/')
+            ) {
+              return 'vendor-react';
+            }
           },
         },
       },

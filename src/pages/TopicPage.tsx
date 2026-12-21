@@ -294,7 +294,15 @@ export default function TopicPage() {
         </div>
 
         {/* Interactive Lab Stage */}
-        {LabComponent && <LabComponent />}
+        {LabComponent && (
+          <React.Suspense
+            fallback={
+              <div className="h-80 w-full animate-pulse rounded-xl border border-[var(--border)] bg-[var(--surface)]" />
+            }
+          >
+            <LabComponent />
+          </React.Suspense>
+        )}
 
         {/* Concept Notes, Variables, Applications & Exploration Tip */}
         <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
