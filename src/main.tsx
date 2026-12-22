@@ -18,36 +18,52 @@ if (typeof window !== 'undefined') {
   });
 }
 
+const SW_CLEANUP_VERSION = '2';
+
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  try {
-    let hasController = Boolean(navigator.serviceWorker.controller);
-    let reloadingForSwUpdate = false;
-
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!hasController) {
-        hasController = true;
-        return;
+  const initServiceWorker = async () => {
+    try {
+      let needsCleanup = false;
+      try {
+        needsCleanup = localStorage.getItem('mg_sw_v') !== SW_CLEANUP_VERSION;
+      } catch {
+        needsCleanup = false;
       }
-      if (reloadingForSwUpdate) return;
-      reloadingForSwUpdate = true;
-      window.location.reload();
-    });
 
-    registerSW({
-      immediate: true,
-      onRegisteredSW(_swUrl, registration) {
-        if (!registration) return;
-        void registration.update().catch(() => {});
-        document.addEventListener('visibilitychange', () => {
-          if (document.visibilityState === 'visible') {
-            void registration.update().catch(() => {});
-          }
-        });
-      },
-    });
-  } catch {
-    // ignore service worker registration error in restricted preview contexts
-  }
+      if (needsCleanup) {
+        if ('caches' in window) {
+          const keys = await caches.keys();
+          await Promise.all(
+            keys
+              .filter((k) => !k.endsWith('-v2') && !k.includes('fonts-cache'))
+              .map((k) => caches.delete(k)),
+          );
+        }
+        try {
+          localStorage.setItem('mg_sw_v', SW_CLEANUP_VERSION);
+        } catch {
+          // ignore storage quota/privacy restrictions
+        }
+      }
+
+      registerSW({
+        immediate: true,
+        onRegisteredSW(_swUrl, registration) {
+          if (!registration) return;
+          void registration.update().catch(() => {});
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+              void registration.update().catch(() => {});
+            }
+          });
+        },
+      });
+    } catch {
+      // ignore service worker registration error in restricted preview contexts
+    }
+  };
+
+  void initServiceWorker();
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
