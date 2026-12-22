@@ -1,6 +1,7 @@
 import React, { lazy } from 'react';
 import { MotionConfig } from 'motion/react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import BrandSplash from './components/BrandSplash';
 import ErrorBoundary from './components/ErrorBoundary';
 import Layout from './components/Layout';
 import { AuthProvider } from './lib/auth';
@@ -23,6 +24,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <MotionConfig reducedMotion="user">
+        <BrandSplash />
         <AuthProvider>
           <ProgressProvider>
             <BrowserRouter>

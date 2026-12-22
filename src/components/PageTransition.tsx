@@ -2,12 +2,33 @@ import React, { Suspense, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useLocation, useOutlet } from 'react-router-dom';
 
+import BrandLogo from './BrandLogo';
+
 function RouteSkeleton() {
   return (
-    <div className="py-10 space-y-6 animate-pulse" aria-busy="true" aria-label="Memuat halaman">
-      <div className="h-8 w-56 rounded-lg bg-[var(--surface-subtle)]" />
-      <div className="h-4 w-96 max-w-full rounded bg-[var(--surface-subtle)]" />
-      <div className="h-64 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)]" />
+    <div
+      className="flex min-h-[58vh] w-full flex-col items-center justify-center px-6 py-16 text-center"
+      aria-busy="true"
+      aria-label="Memuat halaman mathripay.grafika"
+    >
+      <BrandLogo variant="mark" className="h-12 w-12 shrink-0" />
+      <p className="mt-4 font-display text-lg font-extrabold tracking-[-0.025em] text-[var(--ink)]">
+        mathripay<span className="text-[var(--accent)]">.grafika</span>
+      </p>
+      <p className="mt-1.5 max-w-xs text-sm text-[var(--muted)]">
+        Menyiapkan ruang simulasi sains &amp; teknik…
+      </p>
+      <div
+        aria-hidden="true"
+        className="mt-5 h-[2px] w-36 overflow-hidden rounded-full bg-[var(--border)]"
+      >
+        <motion.div
+          className="h-full w-1/2 rounded-full bg-[var(--accent)]"
+          initial={{ x: '-100%' }}
+          animate={{ x: '200%' }}
+          transition={{ duration: 1.15, ease: 'easeInOut', repeat: Infinity }}
+        />
+      </div>
     </div>
   );
 }
