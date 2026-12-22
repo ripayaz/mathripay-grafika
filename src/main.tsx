@@ -3,6 +3,21 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    try {
+      const last = Number(sessionStorage.getItem('mg_preload_reload') || 0);
+      if (Date.now() - last > 10000) {
+        event.preventDefault();
+        sessionStorage.setItem('mg_preload_reload', String(Date.now()));
+        window.location.reload();
+      }
+    } catch {
+      window.location.reload();
+    }
+  });
+}
+
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
   try {
     let hasController = Boolean(navigator.serviceWorker.controller);

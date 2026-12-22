@@ -412,13 +412,12 @@
             '</div>' +
             '<p class="mg-bs-foot">Dirancang oleh Ahmad Rifai · Mechanical Engineer</p>';
           document.body.appendChild(s);
-          // Safety fallback in case JS bundle fails to load
-          window.setTimeout(function () {
-            var el = document.getElementById('mg-boot-splash');
-            if (el && !document.documentElement.dataset.mgMounted) {
-              el.parentNode && el.parentNode.removeChild(el);
+          window.addEventListener('error', function () {
+            if (!document.documentElement.dataset.mgMounted) {
+              var lbl = document.querySelector('#mg-boot-splash .mg-bs-loading');
+              if (lbl) lbl.textContent = 'Koneksi lambat, memuat ulang…';
             }
-          }, 9000);
+          });
         } catch (e) {}
       })();
     </script>
