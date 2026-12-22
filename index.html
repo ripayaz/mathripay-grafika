@@ -112,6 +112,172 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <style id="mg-critical-theme">
+      :root {
+        color-scheme: light;
+        --bg: #f8fafc;
+        --surface: #ffffff;
+        --ink: #0f172a;
+        --muted: #475569;
+        --border: #e2e8f0;
+        --border-strong: #cbd5e1;
+        --accent: #0284c7;
+        --accent-soft: rgba(2, 132, 199, 0.09);
+        --warning: #d97706;
+        --danger: #dc2626;
+      }
+      html.dark {
+        color-scheme: dark;
+        --bg: #070b14;
+        --surface: #0d1320;
+        --ink: #f1f5f9;
+        --muted: #94a3b8;
+        --border: #1e293b;
+        --border-strong: #334155;
+        --accent: #38bdf8;
+        --accent-soft: rgba(56, 189, 248, 0.12);
+        --warning: #fbbf24;
+        --danger: #f87171;
+      }
+      html, body {
+        margin: 0;
+        background-color: var(--bg);
+        color: var(--ink);
+        font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      }
+      #mg-boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 120;
+        display: flex;
+        min-height: 100dvh;
+        width: 100%;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        background: var(--bg);
+        color: var(--ink);
+        padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+        box-sizing: border-box;
+      }
+      #mg-boot-splash .mg-bs-kicker {
+        font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+        font-size: 11px;
+        font-weight: 500;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--muted);
+        padding-top: 24px;
+        margin: 0;
+      }
+      #mg-boot-splash .mg-bs-center {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        padding: 32px 24px;
+        max-width: 42rem;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      #mg-boot-splash .mg-bs-mark {
+        width: 96px;
+        height: 96px;
+        border-radius: 22px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface);
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin-bottom: 24px;
+      }
+      #mg-boot-splash .mg-bs-title {
+        font-family: "Outfit", "Plus Jakarta Sans", system-ui, sans-serif;
+        font-size: clamp(2rem, 8vw, 3.1rem);
+        font-weight: 800;
+        line-height: 1.08;
+        letter-spacing: -0.035em;
+        margin: 0;
+        color: var(--ink);
+      }
+      #mg-boot-splash .mg-bs-sub {
+        font-size: 14px;
+        font-weight: 500;
+        color: var(--muted);
+        margin: 8px 0 0 0;
+      }
+      #mg-boot-splash .mg-bs-rule {
+        width: 56px;
+        height: 1px;
+        background: var(--border-strong);
+        margin: 20px 0;
+      }
+      #mg-boot-splash .mg-bs-desc {
+        font-size: 15px;
+        line-height: 1.68;
+        color: var(--muted);
+        max-width: 52ch;
+        margin: 0;
+      }
+      #mg-boot-splash .mg-bs-stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        width: 100%;
+        max-width: 24rem;
+        margin-top: 24px;
+        text-align: center;
+      }
+      #mg-boot-splash .mg-bs-stat {
+        padding: 0 8px;
+        border-left: 1px solid var(--border);
+      }
+      #mg-boot-splash .mg-bs-stat:first-child {
+        border-left: 0;
+      }
+      #mg-boot-splash .mg-bs-num {
+        font-family: "Outfit", "Plus Jakarta Sans", system-ui, sans-serif;
+        font-size: 18px;
+        font-weight: 700;
+        line-height: 1;
+        color: var(--ink);
+        font-variant-numeric: tabular-nums;
+        margin: 0;
+      }
+      #mg-boot-splash .mg-bs-lbl {
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--muted);
+        margin: 6px 0 0 0;
+      }
+      #mg-boot-splash .mg-bs-spinner {
+        width: 24px;
+        height: 24px;
+        margin-top: 32px;
+        border-radius: 9999px;
+        border: 2.5px solid var(--border);
+        border-top-color: var(--accent);
+        animation: mg-spin 0.85s linear infinite;
+      }
+      #mg-boot-splash .mg-bs-loading {
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--muted);
+        margin: 10px 0 0 0;
+      }
+      #mg-boot-splash .mg-bs-foot {
+        font-size: 12px;
+        color: var(--muted);
+        padding-bottom: 24px;
+        margin: 0;
+      }
+      @keyframes mg-spin {
+        to { transform: rotate(360deg); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #mg-boot-splash .mg-bs-spinner { animation-duration: 2.4s; }
+      }
+    </style>
     <script>
       try {
         const pref = JSON.parse(localStorage.getItem('mathripay_preferences') || '{}');
@@ -126,6 +292,52 @@
     </script>
   </head>
   <body class="bg-[var(--bg)] text-[var(--ink)]">
+    <script>
+      (function () {
+        try {
+          if (window.location.pathname !== '/') return;
+          if (/Googlebot|bingbot|Baiduspider|DuckDuckBot|Slurp|YandexBot|Applebot|facebookexternalhit|Twitterbot|WhatsApp/i.test(navigator.userAgent || '')) return;
+          var s = document.createElement('div');
+          s.id = 'mg-boot-splash';
+          s.setAttribute('aria-hidden', 'true');
+          s.innerHTML =
+            '<p class="mg-bs-kicker">Laboratorium Virtual Interaktif</p>' +
+            '<div class="mg-bs-center">' +
+              '<div class="mg-bs-mark">' +
+                '<svg viewBox="0 0 40 40" width="96" height="96" fill="none">' +
+                  '<path d="M 29.68 12.9 L 33.69 12.11 L 35.26 15.9 L 31.86 18.17 L 31.86 21.83 L 35.26 24.1 L 33.69 27.89 L 29.68 27.1 L 27.1 29.68 L 27.89 33.69 L 24.1 35.26 L 21.83 31.86 L 18.17 31.86 L 15.9 35.26 L 12.11 33.69 L 12.9 29.68 L 10.32 27.1 L 6.31 27.89 L 4.74 24.1 L 8.14 21.83 L 8.14 18.17 L 4.74 15.9 L 6.31 12.11 L 10.32 12.9 L 12.9 10.32 L 12.11 6.31 L 15.9 4.74 L 18.17 8.14 L 21.83 8.14 L 24.1 4.74 L 27.89 6.31 L 27.1 10.32 Z" fill="var(--warning)" fill-opacity="0.2" stroke="var(--warning)" stroke-width="1.5" stroke-linejoin="round"/>' +
+                  '<circle cx="20" cy="20" r="8.2" fill="var(--surface)" stroke="var(--warning)" stroke-opacity="0.88" stroke-width="1.25"/>' +
+                  '<line x1="6.5" y1="20" x2="33.5" y2="20" stroke="var(--border-strong)" stroke-width="0.95"/>' +
+                  '<path d="M 7.5 20 C 9.54 16.31 11.49 12.8 13.75 12.8 C 16.01 12.8 17.96 16.31 20 20 C 22.04 23.69 23.99 27.2 26.25 27.2 C 28.51 27.2 30.46 23.69 32.5 20 L 7.5 20 Z" fill="var(--accent-soft)"/>' +
+                  '<path d="M 7.5 20 C 9.54 16.31 11.49 12.8 13.75 12.8 C 16.01 12.8 17.96 16.31 20 20 C 22.04 23.69 23.99 27.2 26.25 27.2 C 28.51 27.2 30.46 23.69 32.5 20" stroke="var(--surface)" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+                  '<path d="M 7.5 20 C 9.54 16.31 11.49 12.8 13.75 12.8 C 16.01 12.8 17.96 16.31 20 20 C 22.04 23.69 23.99 27.2 26.25 27.2 C 28.51 27.2 30.46 23.69 32.5 20" stroke="var(--accent)" stroke-width="2.45" stroke-linecap="round" stroke-linejoin="round"/>' +
+                  '<circle cx="20" cy="20" r="1.75" fill="var(--surface)" stroke="var(--ink)" stroke-width="1.15"/>' +
+                '</svg>' +
+              '</div>' +
+              '<p class="mg-bs-title">mathripay<span style="color:var(--accent)">.grafika</span></p>' +
+              '<p class="mg-bs-sub">Studio Simulasi Sains &amp; Teknik</p>' +
+              '<div class="mg-bs-rule"></div>' +
+              '<p class="mg-bs-desc">Ruang belajar visual untuk <strong style="color:var(--ink);font-weight:600;">Matematika, Fisika, Kimia, dan Rekayasa Teknik</strong> — mengubah persamaan abstrak menjadi simulasi interaktif yang dapat diuji, diukur, dan dipahami secara langsung.</p>' +
+              '<div class="mg-bs-stats">' +
+                '<div class="mg-bs-stat"><p class="mg-bs-num">130</p><p class="mg-bs-lbl">Lab Simulasi</p></div>' +
+                '<div class="mg-bs-stat"><p class="mg-bs-num">260</p><p class="mg-bs-lbl">Studi Kasus</p></div>' +
+                '<div class="mg-bs-stat"><p class="mg-bs-num">304</p><p class="mg-bs-lbl">Soal SI</p></div>' +
+              '</div>' +
+              '<div class="mg-bs-spinner"></div>' +
+              '<p class="mg-bs-loading">Memuat studio…</p>' +
+            '</div>' +
+            '<p class="mg-bs-foot">Ahmad Rifai · Mechanical Engineer</p>';
+          document.body.appendChild(s);
+          // Safety fallback in case JS bundle fails to load
+          window.setTimeout(function () {
+            var el = document.getElementById('mg-boot-splash');
+            if (el && !document.documentElement.dataset.mgMounted) {
+              el.parentNode && el.parentNode.removeChild(el);
+            }
+          }, 9000);
+        } catch (e) {}
+      })();
+    </script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

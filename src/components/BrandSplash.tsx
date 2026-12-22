@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowRight } from 'lucide-react';
 import { GEAR_PATH, SINE_AREA_PATH, SINE_PATH } from './BrandLogo';
 
-const SPLASH_DURATION_MS = 2900;
+const SPLASH_DURATION_MS = 6500;
 const CRAWLER_UA_PATTERN =
   /Googlebot|bingbot|Baiduspider|DuckDuckBot|Slurp|YandexBot|Applebot|facebookexternalhit|Twitterbot|WhatsApp/i;
 
@@ -24,6 +24,14 @@ export default function BrandSplash() {
     setVisible(false);
   }, []);
 
+  useLayoutEffect(() => {
+    document.documentElement.dataset.mgMounted = '1';
+    const bootSplash = document.getElementById('mg-boot-splash');
+    if (bootSplash) {
+      bootSplash.remove();
+    }
+  }, []);
+
   useEffect(() => {
     if (!visible) return;
 
@@ -32,7 +40,7 @@ export default function BrandSplash() {
 
     const autoTimer = window.setTimeout(
       dismiss,
-      prefersReducedMotion ? 1600 : SPLASH_DURATION_MS,
+      prefersReducedMotion ? 3500 : SPLASH_DURATION_MS,
     );
 
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -131,25 +139,15 @@ export default function BrandSplash() {
 
           {/* Top breathing spacer */}
           <div className="relative z-10 flex w-full justify-center pt-6 sm:pt-8">
-            <motion.p
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-              className="font-mono text-[11px] font-medium tracking-[0.14em] uppercase text-[var(--muted)]"
-            >
+            <p className="font-mono text-[11px] font-medium tracking-[0.14em] uppercase text-[var(--muted)]">
               Laboratorium Virtual Interaktif
-            </motion.p>
+            </p>
           </div>
 
           {/* Main focal identity composition */}
           <div className="relative z-10 mx-auto flex w-full max-w-2xl flex-col items-center px-6 py-8 text-center">
             {/* Animated signature gear + sine wave emblem */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.88 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.52, ease: [0.16, 1, 0.3, 1] }}
-              className="relative mb-6 h-24 w-24 sm:mb-7 sm:h-28 sm:w-28"
-            >
+            <div className="relative mb-6 h-24 w-24 sm:mb-7 sm:h-28 sm:w-28">
               {/* Soft outer architectural frame */}
               <div
                 aria-hidden="true"
@@ -249,96 +247,76 @@ export default function BrandSplash() {
                   />
                 </svg>
               </div>
-            </motion.div>
+            </div>
 
             {/* Wordmark */}
-            <motion.p
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
-              className="font-display text-[2.05rem] font-extrabold leading-[1.08] tracking-[-0.035em] text-[var(--ink)] sm:text-[3.1rem]"
-            >
+            <p className="font-display text-[2.05rem] font-extrabold leading-[1.08] tracking-[-0.035em] text-[var(--ink)] sm:text-[3.1rem]">
               mathripay<span className="text-[var(--accent)]">.grafika</span>
-            </motion.p>
+            </p>
 
             {/* Quiet discipline label */}
-            <motion.p
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45, delay: 0.24, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-2 text-sm font-medium text-[var(--muted)] sm:text-[15px]"
-            >
+            <p className="mt-2 text-sm font-medium text-[var(--muted)] sm:text-[15px]">
               Studio Simulasi Sains &amp; Teknik
-            </motion.p>
+            </p>
 
             {/* Minimal hairline divider */}
-            <motion.div
+            <div
               aria-hidden="true"
-              initial={{ scaleX: 0, opacity: 0 }}
-              animate={{ scaleX: 1, opacity: 1 }}
-              transition={{ duration: 0.48, delay: 0.32, ease: [0.16, 1, 0.3, 1] }}
-              className="my-5 h-px w-14 origin-center bg-[var(--border-strong)] sm:my-6"
+              className="my-5 h-px w-14 bg-[var(--border-strong)] sm:my-6"
             />
 
             {/* Synopsis */}
-            <motion.p
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.52, delay: 0.38, ease: [0.16, 1, 0.3, 1] }}
-              className="max-w-[52ch] text-[15px] leading-[1.68] text-[var(--muted)] balance sm:text-[16px]"
-            >
+            <p className="max-w-[52ch] text-[15px] leading-[1.68] text-[var(--muted)] balance sm:text-[16px]">
               Ruang belajar visual untuk{' '}
               <span className="font-medium text-[var(--ink)]">
                 Matematika, Fisika, Kimia, dan Rekayasa Teknik
               </span>{' '}
               — mengubah persamaan abstrak menjadi simulasi interaktif yang dapat diuji,
               diukur, dan dipahami secara langsung.
-            </motion.p>
+            </p>
 
-            {/* Unboxed typographic capability strip */}
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.48, delay: 0.48, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[13px] font-medium text-[var(--muted)] tabular-nums sm:text-sm"
-            >
-              <span>
-                <strong className="font-semibold text-[var(--ink)]">130</strong> Lab Simulasi
-              </span>
-              <span aria-hidden="true" className="text-[var(--border-strong)]">
-                ·
-              </span>
-              <span>
-                <strong className="font-semibold text-[var(--ink)]">260</strong> Studi Kasus
-              </span>
-              <span aria-hidden="true" className="text-[var(--border-strong)]">
-                ·
-              </span>
-              <span>
-                <strong className="font-semibold text-[var(--ink)]">304</strong> Soal SI
-              </span>
-            </motion.div>
+            {/* Balanced 3-column unboxed capability row (no orphan wrap on mobile) */}
+            <div className="mt-6 grid w-full max-w-sm grid-cols-3 divide-x divide-[var(--border)] text-center sm:mt-7 sm:max-w-md">
+              <div className="px-2">
+                <p className="font-display text-lg font-bold leading-none tracking-tight text-[var(--ink)] tabular-nums sm:text-xl">
+                  130
+                </p>
+                <p className="mt-1.5 text-[11px] font-medium leading-tight text-[var(--muted)] sm:text-xs">
+                  Lab Simulasi
+                </p>
+              </div>
+              <div className="px-2">
+                <p className="font-display text-lg font-bold leading-none tracking-tight text-[var(--ink)] tabular-nums sm:text-xl">
+                  260
+                </p>
+                <p className="mt-1.5 text-[11px] font-medium leading-tight text-[var(--muted)] sm:text-xs">
+                  Studi Kasus
+                </p>
+              </div>
+              <div className="px-2">
+                <p className="font-display text-lg font-bold leading-none tracking-tight text-[var(--ink)] tabular-nums sm:text-xl">
+                  304
+                </p>
+                <p className="mt-1.5 text-[11px] font-medium leading-tight text-[var(--muted)] sm:text-xs">
+                  Soal SI
+                </p>
+              </div>
+            </div>
 
-            {/* Precision hairline progress bar + immediate enter action */}
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45, delay: 0.56, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-8 flex flex-col items-center gap-5 sm:mt-9"
-            >
+            {/* Clean circular loading spinner + immediate enter action */}
+            <div className="mt-8 flex flex-col items-center gap-4 sm:mt-9">
               <div
-                aria-hidden="true"
-                className="h-[2px] w-48 overflow-hidden rounded-full bg-[var(--border)] sm:w-56"
+                className="flex flex-col items-center gap-2.5"
+                role="status"
+                aria-live="polite"
               >
-                <motion.div
-                  initial={{ scaleX: prefersReducedMotion ? 1 : 0 }}
-                  animate={{ scaleX: 1 }}
-                  transition={{
-                    duration: prefersReducedMotion ? 0.2 : SPLASH_DURATION_MS / 1000,
-                    ease: 'linear',
-                  }}
-                  className="h-full w-full origin-left bg-[var(--accent)]"
+                <span
+                  aria-hidden="true"
+                  className="h-6 w-6 animate-spin rounded-full border-[2.5px] border-[var(--border)] border-t-[var(--accent)]"
                 />
+                <span className="text-[13px] font-medium text-[var(--muted)]">
+                  Memuat studio…
+                </span>
               </div>
 
               <button
@@ -352,18 +330,13 @@ export default function BrandSplash() {
                 <span>Masuk ke Studio</span>
                 <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
               </button>
-            </motion.div>
+            </div>
           </div>
 
           {/* Subtle creator signature anchored at bottom */}
-          <motion.footer
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.5, delay: 0.62 }}
-            className="relative z-10 flex w-full items-center justify-center pb-6 text-xs text-[var(--muted)] sm:pb-8"
-          >
+          <footer className="relative z-10 flex w-full items-center justify-center pb-6 text-xs text-[var(--muted)] sm:pb-8">
             <span>Ahmad Rifai · Mechanical Engineer</span>
-          </motion.footer>
+          </footer>
         </motion.div>
       )}
     </AnimatePresence>

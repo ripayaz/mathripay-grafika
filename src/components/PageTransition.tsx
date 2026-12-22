@@ -18,17 +18,10 @@ function RouteSkeleton() {
       <p className="mt-1.5 max-w-xs text-sm text-[var(--muted)]">
         Menyiapkan ruang simulasi sains &amp; teknik…
       </p>
-      <div
+      <span
         aria-hidden="true"
-        className="mt-5 h-[2px] w-36 overflow-hidden rounded-full bg-[var(--border)]"
-      >
-        <motion.div
-          className="h-full w-1/2 rounded-full bg-[var(--accent)]"
-          initial={{ x: '-100%' }}
-          animate={{ x: '200%' }}
-          transition={{ duration: 1.15, ease: 'easeInOut', repeat: Infinity }}
-        />
-      </div>
+        className="mt-5 h-5 w-5 animate-spin rounded-full border-2 border-[var(--border)] border-t-[var(--accent)]"
+      />
     </div>
   );
 }

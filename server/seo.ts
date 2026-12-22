@@ -25,10 +25,10 @@ function escapeHtml(value: string): string {
 }
 
 function renderWorkedExampleHtml(example: TopicExample, headingTitle: string, idAttr: string): string {
-  return `<section id="${escapeHtml(idAttr)}" style="margin-top:1.25rem;padding:1rem;border:1px solid #1e293b;border-radius:10px;">
-    <h2 style="margin:0 0 0.5rem 0;font-size:1.1rem;">${escapeHtml(headingTitle)}</h2>
+  return `<section id="${escapeHtml(idAttr)}" style="margin-top:1.25rem;padding:1rem;border:1px solid var(--border,#e2e8f0);border-radius:10px;">
+    <h2 style="margin:0 0 0.5rem 0;font-size:1.1rem;color:var(--ink,#0f172a);">${escapeHtml(headingTitle)}</h2>
     <p><strong>${escapeHtml(example.problem)}</strong></p>
-    <p style="color:#94a3b8;"><strong>Diketahui:</strong> ${escapeHtml(example.given)}</p>
+    <p style="color:var(--muted,#475569);"><strong>Diketahui:</strong> ${escapeHtml(example.given)}</p>
     <ol style="line-height:1.65;padding-left:1.25rem;">${example.steps
       .map((s) => `<li>${escapeHtml(s)}</li>`)
       .join('')}</ol>
@@ -44,14 +44,14 @@ function renderQuizListHtml(
   const itemsHtml = questions
     .map(
       (q, qIdx) => `<li style="margin:0.85rem 0;">
-        <p style="margin:0 0 0.35rem 0;"><strong>${qIdx + 1}. ${escapeHtml(q.question)}</strong> <span style="color:#38bdf8;font-size:0.85rem;">(${escapeHtml(q.difficulty)})</span></p>
+        <p style="margin:0 0 0.35rem 0;"><strong>${qIdx + 1}. ${escapeHtml(q.question)}</strong> <span style="color:var(--accent,#0284c7);font-size:0.85rem;">(${escapeHtml(q.difficulty)})</span></p>
         <ul style="margin:0.25rem 0;padding-left:1.25rem;">${q.options
           .map(
             (opt, oIdx) =>
               `<li>${escapeHtml(opt)}${oIdx === q.answer ? ' <strong>(Jawaban Benar)</strong>' : ''}</li>`
           )
           .join('')}</ul>
-        <p style="margin:0.35rem 0 0 0;color:#94a3b8;font-size:0.9rem;"><strong>Pembahasan:</strong> ${escapeHtml(q.explanation)}</p>
+        <p style="margin:0.35rem 0 0 0;color:var(--muted,#475569);font-size:0.9rem;"><strong>Pembahasan:</strong> ${escapeHtml(q.explanation)}</p>
       </li>`
     )
     .join('');
@@ -63,30 +63,30 @@ function renderQuizListHtml(
 }
 
 function buildNavHtml(): string {
-  return `<header style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem;margin-bottom:1.5rem;padding-bottom:1rem;border-bottom:1px solid #1e293b;">
-    <a href="/" style="display:inline-flex;align-items:center;gap:0.6rem;color:#f8fafc;font-weight:800;font-size:1.1rem;text-decoration:none;">
+  return `<header style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem;margin-bottom:1.5rem;padding-bottom:1rem;border-bottom:1px solid var(--border,#e2e8f0);">
+    <a href="/" style="display:inline-flex;align-items:center;gap:0.6rem;color:var(--ink,#0f172a);font-weight:800;font-size:1.1rem;text-decoration:none;">
       <img src="/favicon-48x48.png" alt="Logo mathripay.grafika" width="28" height="28" style="width:28px;height:28px;border-radius:6px;" />
-      <span>mathripay<span style="color:#38bdf8;">.grafika</span></span>
+      <span>mathripay<span style="color:var(--accent,#0284c7);">.grafika</span></span>
     </a>
     <nav aria-label="Navigasi utama" style="display:flex;gap:1.25rem;flex-wrap:wrap;font-size:0.9rem;">
-      <a href="/materi" style="color:#94a3b8;text-decoration:none;">Materi (${TOPICS.length} Lab)</a>
-      <a href="/plotter" style="color:#94a3b8;text-decoration:none;">Plotter Grafik</a>
-      <a href="/kalkulator" style="color:#94a3b8;text-decoration:none;">Kalkulator &amp; Teknik</a>
-      <a href="/latihan" style="color:#94a3b8;text-decoration:none;">Latihan Soal</a>
-      <a href="/rumus" style="color:#94a3b8;text-decoration:none;">Lembar Rumus</a>
-      <a href="/metodologi" style="color:#94a3b8;text-decoration:none;">Metodologi</a>
-      <a href="/layanan" style="color:#38bdf8;font-weight:600;text-decoration:none;">Layanan Pro</a>
+      <a href="/materi" style="color:var(--muted,#475569);text-decoration:none;">Materi (${TOPICS.length} Lab)</a>
+      <a href="/plotter" style="color:var(--muted,#475569);text-decoration:none;">Plotter Grafik</a>
+      <a href="/kalkulator" style="color:var(--muted,#475569);text-decoration:none;">Kalkulator &amp; Teknik</a>
+      <a href="/latihan" style="color:var(--muted,#475569);text-decoration:none;">Latihan Soal</a>
+      <a href="/rumus" style="color:var(--muted,#475569);text-decoration:none;">Lembar Rumus</a>
+      <a href="/metodologi" style="color:var(--muted,#475569);text-decoration:none;">Metodologi</a>
+      <a href="/layanan" style="color:var(--accent,#0284c7);font-weight:600;text-decoration:none;">Layanan Pro</a>
     </nav>
   </header>`;
 }
 
 function buildFooterHtml(): string {
-  return `<footer style="margin-top:2.5rem;padding-top:1.25rem;border-top:1px solid #1e293b;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem;font-size:0.85rem;color:#94a3b8;">
+  return `<footer style="margin-top:2.5rem;padding-top:1.25rem;border-top:1px solid var(--border,#e2e8f0);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem;font-size:0.85rem;color:var(--muted,#475569);">
     <div style="display:flex;align-items:center;gap:0.75rem;">
       <img src="/assets/aistudio/IMG-20261114-WA0080_db34213e.jpg" alt="Ahmad Rifai — Mechanical Engineer" width="48" height="48" style="width:48px;height:48px;border-radius:8px;object-fit:cover;object-position:top;" />
       <div>
-        <div style="color:#f8fafc;font-weight:700;">Ahmad Rifai</div>
-        <div style="color:#38bdf8;font-size:0.78rem;">Mechanical Engineer</div>
+        <div style="color:var(--ink,#0f172a);font-weight:700;">Ahmad Rifai</div>
+        <div style="color:var(--accent,#0284c7);font-size:0.78rem;">Mechanical Engineer</div>
       </div>
     </div>
     <div>&copy; ${new Date().getFullYear()} mathripay.grafika &middot; All Rights Reserved.</div>
@@ -194,7 +194,7 @@ export function buildRouteSeo(rawPathname: string, baseUrl: string): RouteSeo {
   if (pathname === '/materi') {
     const topicLinks = TOPICS.map(
       (t) =>
-        `<li style="margin:0.4rem 0;"><a href="/materi/${escapeHtml(t.id)}" style="color:#38bdf8;">${escapeHtml(
+        `<li style="margin:0.4rem 0;"><a href="/materi/${escapeHtml(t.id)}" style="color:var(--accent,#0284c7);">${escapeHtml(
           t.title
         )}</a> — ${escapeHtml(t.short)} (<code>${escapeHtml(t.formula)}</code>)</li>`
     ).join('');
@@ -282,7 +282,7 @@ export function buildRouteSeo(rawPathname: string, baseUrl: string): RouteSeo {
           : '';
 
       const pitfallHtml = enrich?.commonPitfall
-        ? `<p style="color:#fca5a5;margin-top:0.75rem;"><strong>Kesalahan Umum yang Perlu Dihindari:</strong> ${escapeHtml(enrich.commonPitfall)}</p>`
+        ? `<p style="color:var(--danger,#dc2626);margin-top:0.75rem;"><strong>Kesalahan Umum yang Perlu Dihindari:</strong> ${escapeHtml(enrich.commonPitfall)}</p>`
         : '';
 
       const ex1Html = ex1 ? renderWorkedExampleHtml(ex1, 'Contoh 1: Penerapan Konsep Dasar', 'contoh-1') : '';
@@ -309,9 +309,9 @@ export function buildRouteSeo(rawPathname: string, baseUrl: string): RouteSeo {
         robots: 'index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1',
         heading: `${topic.title} — ${topic.cat}`,
         lead: topic.short,
-        extraHtml: `<p style="font-family:monospace;color:#38bdf8;margin:0.75rem 0;"><strong>Rumus Utama:</strong> ${escapeHtml(
+        extraHtml: `<p style="font-family:monospace;color:var(--accent,#0284c7);margin:0.75rem 0;"><strong>Rumus Utama:</strong> ${escapeHtml(
           topic.formula
-        )}</p>${bodyHtml}${varsHtml}${appsHtml}<p style="color:#94a3b8;"><strong>Tips Eksperimen Simulasi:</strong> ${escapeHtml(
+        )}</p>${bodyHtml}${varsHtml}${appsHtml}<p style="color:var(--muted,#475569);"><strong>Tips Eksperimen Simulasi:</strong> ${escapeHtml(
           topic.tip
         )}</p>${pitfallHtml}${ex1Html}${ex2Html}${quizHtml}`,
         jsonLd: [siteJsonLd, ...richSchemas],
@@ -547,7 +547,7 @@ export function buildRouteSeo(rawPathname: string, baseUrl: string): RouteSeo {
   const featuredTopics = (featuredList.length ? featuredList : TOPICS.slice(-20))
     .map(
       (t) =>
-        `<li style="margin:0.35rem 0;"><a href="/materi/${escapeHtml(t.id)}" style="color:#38bdf8;">${escapeHtml(
+        `<li style="margin:0.35rem 0;"><a href="/materi/${escapeHtml(t.id)}" style="color:var(--accent,#0284c7);">${escapeHtml(
           t.title
         )}</a> (${escapeHtml(t.cat)}) — ${escapeHtml(t.short)}</li>`
     )
@@ -639,9 +639,9 @@ export function buildRouteSeo(rawPathname: string, baseUrl: string): RouteSeo {
     extraHtml: `<section style="margin-top:1.25rem;">
       <h2 style="font-size:1.15rem;margin-bottom:0.5rem;">Kategori Simulasi Utama</h2>
       <ul style="line-height:1.6;padding-left:1.25rem;">
-        <li><a href="/materi" style="color:#38bdf8;">Simulasi Matematika &amp; Kalkulus Interaktif</a> — Aljabar, trigonometri, turunan, integral, matriks &amp; persamaan diferensial</li>
-        <li><a href="/materi" style="color:#38bdf8;">Simulasi Fisika Online</a> — Mekanika Newton, gelombang, optik, termodinamika, listrik &amp; fisika modern</li>
-        <li><a href="/materi" style="color:#38bdf8;">Simulasi Rekayasa &amp; Teknik</a> — Mekanika teknik, teknik mesin, teknik sipil, teknik elektro, teknik industri &amp; teknik kimia</li>
+        <li><a href="/materi" style="color:var(--accent,#0284c7);">Simulasi Matematika &amp; Kalkulus Interaktif</a> — Aljabar, trigonometri, turunan, integral, matriks &amp; persamaan diferensial</li>
+        <li><a href="/materi" style="color:var(--accent,#0284c7);">Simulasi Fisika Online</a> — Mekanika Newton, gelombang, optik, termodinamika, listrik &amp; fisika modern</li>
+        <li><a href="/materi" style="color:var(--accent,#0284c7);">Simulasi Rekayasa &amp; Teknik</a> — Mekanika teknik, teknik mesin, teknik sipil, teknik elektro, teknik industri &amp; teknik kimia</li>
       </ul>
     </section>
     <section style="margin-top:1.5rem;">
@@ -742,10 +742,10 @@ export function injectSeoHtml(
     .replace(/\s*<script\s+type="application\/ld\+json"[^>]*>[\s\S]*?<\/script>/gi, '')
     .replace(/<\/head>/i, `    ${dynamicHeadTags}\n  </head>`);
 
-  const rootShell = `<div id="root"><!--SEO_ROOT_START--><main style="max-width:72rem;margin:0 auto;padding:2.5rem 1.25rem;font-family:system-ui,-apple-system,sans-serif;color:#e2e8f0;">
+  const rootShell = `<div id="root"><!--SEO_ROOT_START--><main style="max-width:72rem;margin:0 auto;padding:2.5rem 1.25rem;font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;color:var(--ink,#0f172a);">
     ${buildNavHtml()}
-    <h1 style="font-size:2rem;line-height:1.2;margin:0 0 0.75rem 0;">${escapeHtml(seo.heading)}</h1>
-    <p style="color:#94a3b8;line-height:1.65;max-width:46rem;">${escapeHtml(seo.lead)}</p>
+    <h1 style="font-size:2rem;line-height:1.2;margin:0 0 0.75rem 0;color:var(--ink,#0f172a);">${escapeHtml(seo.heading)}</h1>
+    <p style="color:var(--muted,#475569);line-height:1.65;max-width:46rem;">${escapeHtml(seo.lead)}</p>
     ${seo.extraHtml}
     ${buildFooterHtml()}
   </main><!--SEO_ROOT_END--></div>`;
